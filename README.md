@@ -11,6 +11,8 @@ Built solo for the Colosseum **Crypto World's Fair** hackathon. Everything here 
 
 ## Live on devnet
 
+| App | [desktop-tm1cqb6.tail2983a5.ts.net](https://desktop-tm1cqb6.tail2983a5.ts.net), self-hosted, online while the host machine is on. Expired markets are voided by a scheduled GitHub Actions job even when it is off. |
+
 | Item | Value |
 |---|---|
 | Program ID | [`5W8BS9j9ZFH7Uscjq2Sh7tU5SVmvf7Ay3fJMDjTnRPCC`](https://explorer.solana.com/address/5W8BS9j9ZFH7Uscjq2Sh7tU5SVmvf7Ay3fJMDjTnRPCC?cluster=devnet) |
