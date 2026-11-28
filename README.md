@@ -149,7 +149,7 @@ Frontend only, against a mock API: `pnpm --filter @groundgraph/web dev:mock`.
 |---|---|---|
 | Program unit and property tests | `cargo test -p groundgraph --lib` | 26 pass |
 | Program integration (LiteSVM, real binary) | `cargo +1.99.0 test -p groundgraph-tests` | 64 pass: lifecycle, void, pause, fee tiers, a negative test per constraint, randomized run that drains the vault exactly |
-| SDK | `pnpm --filter @groundgraph/sdk test` | 131 pass; bit-exact parity with Rust over 2000+ vectors |
+| SDK | `pnpm --filter @groundgraph/sdk test` | 131 pass with `target/deploy/groundgraph.so` built (124 and the LiteSVM suite skipped without it); bit-exact parity with Rust over 2000+ vectors |
 | API | `pnpm --filter @groundgraph/api test` | 142 pass, including a cross-service end to end |
 | Indexer | `pnpm --filter @groundgraph/indexer test` | 62 pass |
 | Keeper | `pnpm --filter @groundgraph/keeper test` | 76 pass |
@@ -175,7 +175,7 @@ Full detail in the [model card](services/scorer/MODEL_CARD.md).
 - **Pyth keys and settlement reliability.** Pyth Hermes and Benchmarks now require an API key (Pyth lists a free trial at pythdata.app/signup). With `PYTH_API_KEY` the keeper fetches the signed update for the exact settlement time and settles the feeds the key is granted; the trial key used for the demo covered SOL, ETH and BTC only, and the keeper logs a warning for each refused feed and keeps reading its price from the on-chain push feed. Without a key it can only use the on-chain devnet push feeds, which is best effort: the program accepts a price published within 60 seconds after `settle_ts`, and those feeds update irregularly (on 12 Oct the SOL feed next updated 2 minutes 20 seconds after market 1's settlement time, so keyless settlement of that market missed its window). A market that cannot be settled is voided one hour after `settle_ts` and every share redeems at $0.50; funds are never stuck.
 - **Region limits.** The code default geofence blocks the US and sanctioned countries for buying and creating; the generated devnet `.env` only blocks sanctioned countries (CU, IR, KP, SY) because test USDC has no value. Sells, merges and redeems are never blocked.
 - **Not in this version:** Touch markets, adding liquidity after launch, per-user guards, the admin app, practice mode, credits and i18n. The program reserves the touch and guard fields and rejects them with `NotEnabledInThisVersion`.
-- **Known gaps:** share balances follow program events only (wallet-to-wallet transfers of outcome tokens are not tracked); LP fee earnings are not computed per position; the Docker images were written and their install layout rehearsed, but no Docker daemon was available while building.
+- **Known gaps:** share balances follow program events only (wallet-to-wallet transfers of outcome tokens are not tracked); LP fee earnings are not computed per position; the LiteSVM tests (64 in `tests/` and 7 in the SDK) need `target/deploy/groundgraph.so` from the Solana SBF toolchain and are not run in CI yet.
 
 ## Repository layout
 

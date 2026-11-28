@@ -1,3 +1,4 @@
+import { existsSync, readdirSync } from 'node:fs';
 import { defineConfig, devices } from '@playwright/test';
 
 /**
@@ -9,10 +10,21 @@ import { defineConfig, devices } from '@playwright/test';
 const WEB = 3100;
 const MOCK = 4100;
 const REAL = !!process.env.REAL_API;
-// The installed browser build (chromium-1194) is older than the one this Playwright release asks for, and browsers
-// cannot be downloaded here, so point at the installed binary. Override with PW_CHROMIUM.
-const CHROMIUM = process.env.PW_CHROMIUM || '/opt/pw-browsers/chromium-1194/chrome-linux/chrome';
-const launchOptions = { executablePath: CHROMIUM, args: ['--no-sandbox', '--disable-dev-shm-usage'] };
+// Browser: PW_CHROMIUM when set, else the newest preinstalled build under /opt/pw-browsers (sandboxes without downloads),
+// else Playwright's own resolution (CI runs `playwright install chromium`).
+function findChromium(): string | undefined {
+  if (process.env.PW_CHROMIUM) return process.env.PW_CHROMIUM;
+  const root = '/opt/pw-browsers';
+  if (!existsSync(root)) return undefined;
+  const builds = readdirSync(root).filter((d) => /^chromium-\d+$/.test(d)).sort((a, b) => Number(b.split('-')[1]) - Number(a.split('-')[1]));
+  for (const b of builds) for (const sub of ['chrome-linux64', 'chrome-linux']) {
+    const bin = `${root}/${b}/${sub}/chrome`;
+    if (existsSync(bin)) return bin;
+  }
+  return undefined;
+}
+const CHROMIUM = findChromium();
+const launchOptions = { ...(CHROMIUM ? { executablePath: CHROMIUM } : {}), args: ['--no-sandbox', '--disable-dev-shm-usage'] };
 
 export default defineConfig({
   testDir: './e2e',

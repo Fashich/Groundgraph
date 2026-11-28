@@ -1,0 +1,48 @@
+# Opens new Close markets once a day so the app always has something to trade (scripts/market-factory.ts).
+# Repository settings needed (Settings > Secrets and variables > Actions):
+#   secret   MAKER_KEYPAIR_JSON   contents of .keys/maker.json; pays ~0.0117 SOL rent and the liquidity in test USDC per market
+#   secret   ALERT_WEBHOOK_URL    Discord webhook (optional)
+#   variable FACTORY_ASSETS       optional, default SOL,ETH (an asset is skipped while its devnet push feed is stale)
+name: market-factory
+
+on:
+  schedule:
+    - cron: '23 1 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Print the plan without sending transactions
+        type: boolean
+        default: true
+
+concurrency:
+  group: market-factory
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  factory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter "@groundgraph/scripts..."
+      - name: Open missing markets
+        env:
+          MAKER_KEYPAIR_JSON: ${{ secrets.MAKER_KEYPAIR_JSON }}
+          ALERT_WEBHOOK_URL: ${{ secrets.ALERT_WEBHOOK_URL }}
+          FACTORY_ASSETS: ${{ vars.FACTORY_ASSETS }}
+          DRY_FLAG: ${{ (github.event_name == 'workflow_dispatch' && inputs.dry_run) && '--dry-run' || '' }}
+        run: |
+          if [ -z "$MAKER_KEYPAIR_JSON" ] && [ -z "$DRY_FLAG" ]; then
+            echo "MAKER_KEYPAIR_JSON is not set, running as a dry run"
+            DRY_FLAG=--dry-run
+          fi
+          pnpm --filter @groundgraph/scripts market-factory -- $DRY_FLAG

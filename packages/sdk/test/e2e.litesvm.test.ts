@@ -77,6 +77,8 @@ function tokenData(mint: PublicKey, owner: PublicKey, amount: bigint): Uint8Arra
 }
 
 describe.skipIf(!enabled)('SDK against the compiled program (LiteSVM)', () => {
+  // vitest still runs the body of a skipped describe to collect its tests, so bail out before touching the binary
+  if (!enabled) return;
   const { LiteSVM, Clock, FailedTransactionMetadata } = lite!;
   const svm = new LiteSVM();
   svm.addProgram(PROGRAM_ID.toBase58() as never, readFileSync(SO));
