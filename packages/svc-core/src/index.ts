@@ -5,6 +5,7 @@ export * from './redis';
 export * from './metrics';
 export * from './chain';
 export * from './chain-reader';
+export * from './confirm';
 export * from './pyth';
 export * from './vol';
 export * from './keypair';

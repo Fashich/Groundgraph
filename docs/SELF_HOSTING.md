@@ -95,7 +95,10 @@ GitHub disables scheduled workflows in public repositories after 60 days without
 - **Sign-in fails with an origin error:** `PUBLIC_URL` must match the address in the browser bar exactly, including the scheme and port.
 - **Keeper alert about low SOL:** send devnet SOL to the keeper address printed in its log start-up line (https://faucet.solana.com).
 - **No Docker?** Run the services directly with pnpm; see the "Develop without Docker" section of the README.
-- **`fetch failed` / `ENOTFOUND` behind a corporate or sandbox proxy:** Node's built-in `fetch` ignores `HTTPS_PROXY`. On Node 22.21 or newer set
-  `NODE_USE_ENV_PROXY=1` for the services. The indexer's WebSocket nudge does not go through the proxy at all; polling still works without it.
+- **`fetch failed` / `ENOTFOUND` behind a corporate or sandbox proxy:** the api, indexer and keeper images set `NODE_USE_ENV_PROXY=1`, so they use
+  `HTTPS_PROXY` / `HTTP_PROXY` / `NO_PROXY` as soon as Docker passes those in (Docker Desktop: Settings, Resources, Proxies; Docker Engine: the
+  `proxies` block of `~/.docker/config.json`). Running the services with pnpm instead, set `NODE_USE_ENV_PROXY=1` yourself (Node 22.21 or newer).
+  WebSocket connections (`RPC_WS_URL`) do not go through the proxy, and nothing depends on them: the keeper and the faucet confirm transactions
+  by polling over HTTP, and the indexer's WebSocket only wakes its poller early.
 - **The market factory skips an asset with "push price is ... old":** the devnet push feed for that asset stopped updating, so a new market could not
   settle from it. Leave the asset out of `FACTORY_ASSETS`, or rely on `PYTH_API_KEY` if your key is granted that feed.
