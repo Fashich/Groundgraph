@@ -10,7 +10,8 @@
     "create-market": "tsx create-market.ts",
     "smoke:devnet": "tsx smoke-devnet.ts",
     "typecheck": "tsc --noEmit",
-    "void-due": "tsx void-due.ts"
+    "void-due": "tsx void-due.ts",
+    "market-factory": "tsx market-factory.ts"
   },
   "dependencies": {
     "@groundgraph/sdk": "workspace:*",

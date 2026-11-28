@@ -56,7 +56,7 @@ def db_url() -> str:
     if not _pg_available():
         pytest.skip("PostgreSQL is not reachable on 127.0.0.1:5432")
     script = ROOT / "scripts" / "dev-db.sh"
-    out = subprocess.run([str(script), DB_NAME], capture_output=True, text=True, timeout=120, env=dict(os.environ))
+    out = subprocess.run(["bash", str(script), DB_NAME], capture_output=True, text=True, timeout=120, env=dict(os.environ))
     if out.returncode != 0:
         pytest.skip(f"scripts/dev-db.sh failed: {out.stderr[-200:]}")
     return f"postgres://{PG['user']}:{PG['password']}@{PG['host']}:{PG['port']}/{DB_NAME}"

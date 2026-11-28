@@ -57,7 +57,9 @@ Keep Docker running and put any transport in front of port 8080. The tunnel only
    The URL changes every time you restart the tunnel, so update `PUBLIC_URL` again when it does.
 2. **Your own domain**: forward a port on your router, point a DNS record at your IP, and replace `:80` in `infra/Caddyfile` with your domain name.
    Caddy then obtains a Let's Encrypt certificate by itself (remove `auto_https off`, publish ports 80 and 443).
-3. **Tailscale Funnel** or any similar free tunnel works the same way as option 1.
+3. **Tailscale Funnel** (free Personal plan, the hostname never changes): install Tailscale, sign in, then run `tailscale funnel --bg 8080`.
+   It prints `https://<machine>.<tailnet>.ts.net`; use it as `PUBLIC_URL` exactly as in option 1. On Windows, if `tailscale` is not found right after
+   installing, use `& "C:\Program Files\Tailscale\tailscale.exe" funnel --bg 8080` or open a new terminal.
 
 Wallets need `https` for some mobile in-app browsers, so prefer an https URL for demos on a phone.
 
@@ -73,6 +75,19 @@ docker compose down -v                     # stop and delete all data
 
 Health endpoints (inside the compose network): API `/health`, indexer `:9102/healthz`, keeper `:9101/healthz`, Prometheus text on `/metrics` of each.
 
+### Scheduled jobs on GitHub Actions (free for public repositories)
+
+These run even while the machine hosting the stack is off. Add the secrets under Settings > Secrets and variables > Actions.
+
+| Workflow | Schedule | What it does | Needs |
+|---|---|---|---|
+| `keeper-safety` | every 15 min / hourly | voids markets still open one hour after `settle_ts`; checks `PUBLIC_URL/api/health` and alerts | secret `KEEPER_KEYPAIR_JSON`, optional secret `ALERT_WEBHOOK_URL`, optional variable `PUBLIC_URL` |
+| `market-factory` | daily 01:23 UTC | opens Close markets until each asset in `FACTORY_ASSETS` has two tradable ones | secret `MAKER_KEYPAIR_JSON` (about 0.0117 SOL rent plus the liquidity in test USDC per market) |
+| `ci` | every pull request and push to `main` | typecheck, lint, unit, service, scorer and Playwright tests | nothing |
+
+Run any of them by hand from the Actions tab; manual runs default to a dry run that sends no transaction.
+GitHub disables scheduled workflows in public repositories after 60 days without repository activity.
+
 ## Troubleshooting
 
 - **Markets list is empty:** the indexer is still walking program history. Watch `docker compose logs indexer`; the public devnet RPC rate-limits, so a backfill can take a few minutes.
@@ -80,3 +95,7 @@ Health endpoints (inside the compose network): API `/health`, indexer `:9102/hea
 - **Sign-in fails with an origin error:** `PUBLIC_URL` must match the address in the browser bar exactly, including the scheme and port.
 - **Keeper alert about low SOL:** send devnet SOL to the keeper address printed in its log start-up line (https://faucet.solana.com).
 - **No Docker?** Run the services directly with pnpm; see the "Develop without Docker" section of the README.
+- **`fetch failed` / `ENOTFOUND` behind a corporate or sandbox proxy:** Node's built-in `fetch` ignores `HTTPS_PROXY`. On Node 22.21 or newer set
+  `NODE_USE_ENV_PROXY=1` for the services. The indexer's WebSocket nudge does not go through the proxy at all; polling still works without it.
+- **The market factory skips an asset with "push price is ... old":** the devnet push feed for that asset stopped updating, so a new market could not
+  settle from it. Leave the asset out of `FACTORY_ASSETS`, or rely on `PYTH_API_KEY` if your key is granted that feed.
