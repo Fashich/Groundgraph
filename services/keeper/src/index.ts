@@ -148,7 +148,7 @@ async function main(): Promise<void> {
   );
 
   const loops: Loop[] = [
-    { name: 'oracle', everyMs: () => cfg.KEEPER_ORACLE_INTERVAL_MS, run: () => oracleLoop.tick(), immediate: true },
+    { name: 'oracle', everyMs: () => cfg.KEEPER_ORACLE_INTERVAL_MS, run: () => oracleLoop.tick(), immediate: true, timeoutMs: 20_000 },
     { name: 'fair-values', everyMs: () => cfg.KEEPER_FAIRVALUE_INTERVAL_SECS * 1000, run: () => fair.tick() },
     { name: 'volatility', everyMs: () => cfg.KEEPER_VOL_REFRESH_MINUTES * 60_000, run: () => fair.refreshAllVols(), immediate: true },
     ...(canSend

@@ -20,6 +20,10 @@ export const NONCE_TTL_MS = 5 * 60_000;
 const MAX_MESSAGE_LIFETIME_MS = 15 * 60_000;
 const CLOCK_SKEW_MS = 60_000;
 
+function stripSolanaNamespace(chainId: string): string {
+  return chainId.replace(/^solana:/, '');
+}
+
 export function newNonce(): string {
   // 24 chars of base58: alphanumeric as required by the SIWS spec (>= 8 chars)
   return bs58.encode(randomBytes(18)).slice(0, 24).padEnd(24, 'x');
@@ -118,7 +122,10 @@ export function checkSiwsFields(message: string, exp: SiwsExpectation): SiwsFiel
   if (f.domain !== exp.domain) throw new SiwsError(`domain mismatch (expected ${exp.domain})`);
   if (f.uri !== exp.uri) throw new SiwsError(`uri mismatch (expected ${exp.uri})`);
   if (f.version !== '1') throw new SiwsError('unsupported SIWS version');
-  if (f.chainId !== exp.chainId) throw new SiwsError(`chain id mismatch (expected ${exp.chainId})`);
+  // Wallets render the CAIP-2 reference without its namespace ("devnet"), the nonce carries "solana:devnet". Accept both.
+  if (stripSolanaNamespace(f.chainId) !== stripSolanaNamespace(exp.chainId)) {
+    throw new SiwsError(`chain id mismatch (expected ${exp.chainId})`);
+  }
   if (!f.statement.includes(`(version ${exp.tosVersion})`)) {
     throw new SiwsError(`the message must accept Terms version ${exp.tosVersion}`);
   }
