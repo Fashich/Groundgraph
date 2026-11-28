@@ -3,8 +3,8 @@ import bs58 from 'bs58';
 import nacl from 'tweetnacl';
 import type { NonceResp } from '@groundgraph/sdk/api-types';
 import { base64ToBytes, bytesToBase64, createSignInMessageText, signInWithWallet } from '@/lib/siws';
-// The API's own verifier. If either side changes the message format, these tests fail.
-import { buildSiwsMessage, checkSiwsFields, parseSiwsMessage, tosStatement, verifyEd25519 } from '../../../services/api/src/auth/siws';
+// The verifier the API runs (shared through the SDK). If either side changes the message format, these tests fail.
+import { buildSiwsMessage, checkSiwsFields, parseSiwsMessage, tosStatement, verifyEd25519 } from '@groundgraph/sdk/siws';
 
 const kp = nacl.sign.keyPair();
 const address = bs58.encode(kp.publicKey);
