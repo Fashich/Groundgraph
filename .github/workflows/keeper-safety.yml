@@ -1,0 +1,73 @@
+# Safety net that runs even when the self-hosted stack is off.
+#   void:   every 15 minutes, voids markets still open one hour after settle_ts (shares then redeem at $0.50).
+#   health: every hour, checks the public /api/health and alerts Discord when it is down or degraded.
+# Repository settings needed (Settings > Secrets and variables > Actions):
+#   secret   KEEPER_KEYPAIR_JSON   contents of .keys/keeper.json (low-balance devnet hot wallet)
+#   secret   ALERT_WEBHOOK_URL     Discord webhook URL (optional, alerts are skipped without it)
+#   variable PUBLIC_URL            public origin of the app, e.g. https://<machine>.<tailnet>.ts.net (optional, health is skipped without it)
+# GitHub disables scheduled workflows in public repositories after 60 days without repository activity.
+name: keeper-safety
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+    - cron: '7 * * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: List due markets without sending transactions
+        type: boolean
+        default: true
+
+concurrency:
+  group: keeper-safety
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  void:
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '*/15 * * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter "@groundgraph/scripts..."
+      - name: Void markets past the grace period
+        env:
+          KEEPER_KEYPAIR_JSON: ${{ secrets.KEEPER_KEYPAIR_JSON }}
+          ALERT_WEBHOOK_URL: ${{ secrets.ALERT_WEBHOOK_URL }}
+          DRY_FLAG: ${{ (github.event_name == 'workflow_dispatch' && inputs.dry_run) && '--dry-run' || '' }}
+        run: |
+          if [ -z "$KEEPER_KEYPAIR_JSON" ] && [ -z "$DRY_FLAG" ]; then
+            echo "KEEPER_KEYPAIR_JSON is not set, running as a dry run"
+            DRY_FLAG=--dry-run
+          fi
+          pnpm --filter @groundgraph/scripts void-due -- $DRY_FLAG
+
+  health:
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '7 * * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check the public health endpoint
+        env:
+          PUBLIC_URL: ${{ vars.PUBLIC_URL }}
+          ALERT_WEBHOOK_URL: ${{ secrets.ALERT_WEBHOOK_URL }}
+        run: |
+          if [ -z "$PUBLIC_URL" ]; then echo "PUBLIC_URL variable not set, skipping"; exit 0; fi
+          body=$(curl -fsS --max-time 20 "$PUBLIC_URL/api/health" || true)
+          echo "health: ${body:-unreachable}"
+          if echo "$body" | grep -q '"ok":true'; then exit 0; fi
+          if [ -n "$ALERT_WEBHOOK_URL" ]; then
+            msg="Groundgraph health check failed at $PUBLIC_URL/api/health: ${body:-unreachable}"
+            curl -fsS -X POST -H 'content-type: application/json' \
+              -d "$(jq -n --arg c "${msg:0:1900}" '{content: $c}')" "$ALERT_WEBHOOK_URL" || true
+          fi
+          exit 1
