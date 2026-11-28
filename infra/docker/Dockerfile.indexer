@@ -35,6 +35,9 @@ COPY programs/groundgraph/deployments ./programs/groundgraph/deployments
 
 FROM app AS runtime
 ENV NODE_ENV=production
+# Honour HTTPS_PROXY / HTTP_PROXY / NO_PROXY when Docker passes them in (Node's fetch, and so @solana/web3.js, ignores
+# them otherwise). Inert when no proxy is set; loopback (the healthcheck) always goes direct.
+ENV NODE_USE_ENV_PROXY=1
 WORKDIR /repo/services/indexer
 USER node
 EXPOSE 9102

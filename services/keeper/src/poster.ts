@@ -1,4 +1,4 @@
-import { buildSettleCloseIx, buildVoidMarketIx, toUnsignedV0Tx, type ChainMarket, type Logger } from '@groundgraph/svc-core';
+import { buildSettleCloseIx, buildVoidMarketIx, confirmSignatureByPolling, toUnsignedV0Tx, type ChainMarket, type Logger } from '@groundgraph/svc-core';
 import { type Connection, type Keypair, PublicKey, type TransactionInstruction, type VersionedTransaction } from '@solana/web3.js';
 import { escalateFee } from './settle-logic';
 import { KeypairWallet } from './wallet';
@@ -56,25 +56,25 @@ export class RpcPoster implements Poster {
     return escalateFee(this.o.feeBase, attempt, this.o.feeMax);
   }
 
-  private async sendAndConfirm(tx: VersionedTransaction, blockhash: string, lastValidBlockHeight: number): Promise<string> {
+  private async sendAndConfirm(tx: VersionedTransaction, lastValidBlockHeight: number): Promise<string> {
     tx.sign([this.keypair]);
     const signature = await this.connection.sendRawTransaction(tx.serialize(), { skipPreflight: false, maxRetries: 3, preflightCommitment: 'confirmed' });
-    const timeout = new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`transaction ${signature} not confirmed within ${this.o.confirmTimeoutSecs}s`)), this.o.confirmTimeoutSecs * 1000).unref());
-    const res = await Promise.race([this.connection.confirmTransaction({ signature, blockhash, lastValidBlockHeight }, 'confirmed'), timeout]);
-    if (res.value.err) throw new Error(`transaction ${signature} failed: ${JSON.stringify(res.value.err)}`);
+    // HTTP polling, not confirmTransaction: that one needs a working WebSocket and would report a landed settle as failed without it
+    const res = await confirmSignatureByPolling(this.connection, signature, { lastValidBlockHeight, timeoutMs: this.o.confirmTimeoutSecs * 1000 });
+    if (res.err) throw new Error(`transaction ${signature} failed: ${JSON.stringify(res.err)}`);
     return signature;
   }
 
   async settlePush(m: ChainMarket, priceUpdate: PublicKey, attempt: number): Promise<string> {
     const { blockhash, lastValidBlockHeight } = await this.connection.getLatestBlockhash('confirmed');
     const tx = buildSettlePushTx({ m, payer: this.payer, priceUpdate, blockhash, feeMicroLamports: this.fee(attempt) });
-    return this.sendAndConfirm(tx, blockhash, lastValidBlockHeight);
+    return this.sendAndConfirm(tx, lastValidBlockHeight);
   }
 
   async voidMarket(m: ChainMarket, attempt: number): Promise<string> {
     const { blockhash, lastValidBlockHeight } = await this.connection.getLatestBlockhash('confirmed');
     const tx = buildVoidTx({ m, payer: this.payer, blockhash, feeMicroLamports: this.fee(attempt) });
-    return this.sendAndConfirm(tx, blockhash, lastValidBlockHeight);
+    return this.sendAndConfirm(tx, lastValidBlockHeight);
   }
 
   async settleHermes(m: ChainMarket, updates: string[], attempt: number): Promise<string> {

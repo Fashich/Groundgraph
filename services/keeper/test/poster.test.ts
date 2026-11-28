@@ -68,7 +68,8 @@ describe('RpcPoster', () => {
         sent.push(VersionedTransaction.deserialize(raw));
         return `sig${sent.length}`;
       },
-      confirmTransaction: async () => ({ value: { err: null } }),
+      getSignatureStatuses: async () => ({ value: [{ slot: 1, confirmations: 0, err: null, confirmationStatus: 'confirmed' }] }),
+      getBlockHeight: async () => 50,
       getBalance: async () => 1_234_567_890,
     };
     return { conn: conn as unknown as Connection, sent };
@@ -94,7 +95,7 @@ describe('RpcPoster', () => {
   it('surfaces an on-chain failure as an error', async () => {
     const kp = Keypair.generate();
     const { conn } = fakeConnection();
-    (conn as unknown as { confirmTransaction: unknown }).confirmTransaction = async () => ({ value: { err: { InstructionError: [2, { Custom: 6006 }] } } });
+    (conn as unknown as { getSignatureStatuses: unknown }).getSignatureStatuses = async () => ({ value: [{ slot: 1, confirmations: 0, err: { InstructionError: [2, { Custom: 6006 }] }, confirmationStatus: 'confirmed' }] });
     const poster = new RpcPoster(conn, kp, { feeBase: 0, feeMax: 0, confirmTimeoutSecs: 5 }, silentLog);
     await expect(poster.voidMarket(chainMarket(), 0)).rejects.toThrow(/failed.*6006/);
   });
@@ -102,7 +103,7 @@ describe('RpcPoster', () => {
   it('times out an unconfirmed transaction', async () => {
     const kp = Keypair.generate();
     const { conn } = fakeConnection();
-    (conn as unknown as { confirmTransaction: unknown }).confirmTransaction = () => new Promise(() => {});
+    (conn as unknown as { getSignatureStatuses: unknown }).getSignatureStatuses = async () => ({ value: [null] }); // never lands, blockhash still valid
     const poster = new RpcPoster(conn, kp, { feeBase: 0, feeMax: 0, confirmTimeoutSecs: 0.05 as never }, silentLog);
     await expect(poster.voidMarket(chainMarket(), 0)).rejects.toThrow(/not confirmed/);
   });

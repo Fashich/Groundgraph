@@ -1,4 +1,4 @@
-import { loadKeypair } from '@groundgraph/svc-core';
+import { confirmSignatureByPolling, loadKeypair } from '@groundgraph/svc-core';
 import {
   createAssociatedTokenAccountIdempotentInstruction,
   createMintToInstruction,
@@ -45,8 +45,9 @@ export async function createFaucetMinter(cfg: AppConfig, connection: Connection,
       );
       tx.sign(kp);
       const sig = await connection.sendRawTransaction(tx.serialize(), { maxRetries: 3 });
-      const res = await connection.confirmTransaction({ signature: sig, blockhash, lastValidBlockHeight }, 'confirmed');
-      if (res.value.err) throw new Error(`faucet mint failed: ${JSON.stringify(res.value.err)}`);
+      // HTTP polling instead of confirmTransaction, which needs a working WebSocket to ever see the confirmation
+      const res = await confirmSignatureByPolling(connection, sig, { lastValidBlockHeight, timeoutMs: 90_000 });
+      if (res.err) throw new Error(`faucet mint failed: ${JSON.stringify(res.err)}`);
       return sig;
     },
   };
