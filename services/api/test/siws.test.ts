@@ -52,6 +52,13 @@ describe('SIWS message primitives', () => {
       expect(() => checkSiwsFields(buildSiwsMessage({ ...base, ...patch }), exp), name).toThrow(SiwsError);
     }
   });
+  it('accepts the namespace-less chain id wallets render, and still rejects another cluster', () => {
+    // The web client writes "Chain ID: devnet" (the wallet standard form); the nonce carries "solana:devnet".
+    expect(() => checkSiwsFields(buildSiwsMessage({ ...base, chainId: 'devnet' }), exp)).not.toThrow();
+    expect(() => checkSiwsFields(buildSiwsMessage({ ...base, chainId: 'mainnet' }), exp)).toThrow(SiwsError);
+    expect(() => checkSiwsFields(buildSiwsMessage({ ...base, chainId: 'solana:mainnet' }), exp)).toThrow(SiwsError);
+    expect(() => checkSiwsFields(buildSiwsMessage({ ...base, chainId: 'devnet' }), { ...exp, chainId: 'devnet' })).not.toThrow();
+  });
   it('validates base58 addresses', () => {
     expect(isValidSolanaAddress(wallet)).toBe(true);
     expect(isValidSolanaAddress('0x' + 'a'.repeat(40))).toBe(false);

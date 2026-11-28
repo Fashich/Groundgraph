@@ -158,7 +158,11 @@ function startTimers() {
   ticker = setInterval(() => state.cfg.wsPush && tick(), 2600);
   oracleTicker = setInterval(() => {
     if (!state.cfg.wsPush) return;
+    // A feed the fixtures mark stale gets no fresh readings, as on the real network (that is what makes it stale).
+    // Publishing one would flip a stale market back to tradable mid-test.
+    const staleFeeds = new Set(state.markets.filter((m) => m.oracleStale).map((m) => state.oracleInfo(m).feedId));
     for (const a of ASSETS) {
+      if (staleFeeds.has(a.feedId)) continue;
       state.bumpOracle(a.symbol);
       emit(`oracle:${a.feedId}`, { feedId: a.feedId, symbol: a.feed, price: state.assetPrice(a.symbol), conf: state.assetPrice(a.symbol) * 0.0004, publishTs: new Date().toISOString(), ageSec: 1, stale: false });
     }

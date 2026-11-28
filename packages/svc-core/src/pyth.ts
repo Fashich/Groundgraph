@@ -179,6 +179,9 @@ export class HermesClient {
   }
 }
 
+/** Longest one on-chain push-feed read may take before the readings already in hand are served without it. */
+const PUSH_READ_TIMEOUT_MS = 6000;
+
 /** Latest-price source: Hermes when an API key is configured, otherwise the on-chain push feeds; Hermes failures fall back to push. */
 export class OraclePriceService {
   /** feeds the Hermes key has no grant for: asked from the on-chain push feeds instead, without retrying Hermes */
@@ -220,7 +223,23 @@ export class OraclePriceService {
       }
     }
     const missing = feedIds.filter((id) => !out.has(norm(id)));
-    if (missing.length > 0) for (const [k, v] of await this.push.latest(missing)) if (!out.has(k)) out.set(k, v);
+    if (missing.length > 0) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        // The push feeds are read over a public RPC that can stall; never let that hold back readings Hermes already returned.
+        const got = await Promise.race([
+          this.push.latest(missing),
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(new Error(`push feed read timed out after ${PUSH_READ_TIMEOUT_MS}ms`)), PUSH_READ_TIMEOUT_MS);
+          }),
+        ]);
+        for (const [k, v] of got) if (!out.has(k)) out.set(k, v);
+      } catch (err) {
+        if (out.size === 0) throw err; // nothing to serve: surface the failure so the caller can see the oracle is down
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    }
     return out;
   }
 }

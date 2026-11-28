@@ -1,6 +1,6 @@
 import { encodePriceUpdateV2, pythPushFeedAddress } from '@groundgraph/sdk';
 import { Keypair, PublicKey, type Connection } from '@solana/web3.js';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { PYTH_FEEDS } from '../src/chain';
 import {
   decodePriceUpdateV2,
@@ -178,6 +178,48 @@ describe('OraclePriceService', () => {
     await s.latest([SOL, JUP]);
     expect(calls[2]).toEqual([SOL]); // the refused feed is not asked from Hermes again
     expect(denied).toEqual([JUP]);
+  });
+});
+
+describe('OraclePriceService with a stalled push-feed source', () => {
+  const reading = (id: string, source: 'hermes' | 'push-feed') => ({ feedIdHex: id, price: 2, conf: 0, expo: -8, rawPrice: 2n, rawConf: 0n, publishTs: 2, source });
+  const JUP = '0a0408d619e9380abad35060f9192039ed5042fa6f82301d0e48bb52be830996';
+  const hermesFor = (ids: string[]) => ({ latest: async () => new Map(ids.map((i) => [i, reading(i, 'hermes' as const)])) }) as unknown as HermesClient;
+  const neverAnswers = { latest: () => new Promise<never>(() => undefined) } as unknown as PushFeedReader;
+
+  it('still returns the Hermes readings when the push-feed read never answers', async () => {
+    vi.useFakeTimers();
+    try {
+      const s = new OraclePriceService(neverAnswers, hermesFor([SOL]));
+      const p = s.latest([SOL, JUP]);
+      await vi.advanceTimersByTimeAsync(6_001);
+      const got = await p;
+      expect([...got.keys()]).toEqual([SOL]);
+      expect(got.get(SOL)!.source).toBe('hermes');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('still returns the Hermes readings when the push-feed read throws', async () => {
+    const throwing = { latest: async () => { throw new Error('rpc 429'); } } as unknown as PushFeedReader;
+    const got = await new OraclePriceService(throwing, hermesFor([SOL])).latest([SOL, JUP]);
+    expect([...got.keys()]).toEqual([SOL]);
+  });
+
+  it('rejects when nothing at all could be read, so the oracle is reported down', async () => {
+    vi.useFakeTimers();
+    try {
+      const s = new OraclePriceService(neverAnswers);
+      const p = s.latest([SOL]).then(
+        () => 'resolved',
+        (e: Error) => e.message,
+      );
+      await vi.advanceTimersByTimeAsync(6_001);
+      expect(await p).toMatch(/timed out/);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
