@@ -9,7 +9,8 @@
     "faucet-usdc": "tsx faucet-usdc.ts",
     "create-market": "tsx create-market.ts",
     "smoke:devnet": "tsx smoke-devnet.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "void-due": "tsx void-due.ts"
   },
   "dependencies": {
     "@groundgraph/sdk": "workspace:*",
