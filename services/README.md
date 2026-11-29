@@ -171,6 +171,8 @@ Types are validated with zod at start; an invalid value stops the process with a
 | `ALERT_WEBHOOK_FORMAT` | `auto` | `auto`, `discord`, `slack`, `json` |
 | `ALERT_TELEGRAM_BOT_TOKEN` / `ALERT_TELEGRAM_CHAT_ID` | unset | Telegram alerts |
 | `ALERT_DEDUPE_SECS` | `900` | the same alert key is sent at most once per window |
+| `OFAC_SDN_URL` | official `SDN.XML` | OFAC SDN list downloaded into `sanctioned_addresses`; empty turns the refresh off (the list shipped in `0003_sanctions.sql` still applies) |
+| `OFAC_REFRESH_HOURS` | `24` | how often the list is downloaded |
 
 ## Health and monitoring
 

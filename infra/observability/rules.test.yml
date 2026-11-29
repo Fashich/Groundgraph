@@ -111,3 +111,26 @@ tests:
             exp_annotations:
               summary: 'keeper loop settle has not completed an iteration for 10 minutes'
               description: 'Every loop has a deadline, so this means it fails each time. Check `docker compose logs keeper`.'
+
+  # The stored OFAC list was last refreshed 8 days ago (700,000 s before t=0) and the daily download keeps failing.
+  - interval: 1m
+    input_series:
+      - series: 'gg_keeper_sanctions_refreshed_timestamp_seconds{job="keeper",service="keeper"}'
+        values: '-700000x70'
+    alert_rule_test:
+      - { eval_time: 30m, alertname: SanctionsListStale, exp_alerts: [] } # pending: 30m of the 1h
+      - eval_time: 65m
+        alertname: SanctionsListStale
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: 'the OFAC SDN list has not been refreshed for 8d 3h 31m 40s'
+              description: 'Screening still uses the last stored list. The keeper downloads OFAC_SDN_URL every OFAC_REFRESH_HOURS; check `docker compose logs keeper` for the download error.'
+
+  # A list refreshed within the week never alerts.
+  - interval: 1m
+    input_series:
+      - series: 'gg_keeper_sanctions_refreshed_timestamp_seconds{job="keeper",service="keeper"}'
+        values: '0x70'
+    alert_rule_test:
+      - { eval_time: 65m, alertname: SanctionsListStale, exp_alerts: [] }

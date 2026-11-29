@@ -15,6 +15,7 @@ const STATUS: Record<ApiErrorCode, number> = {
   not_found: 404,
   rate_limited: 429,
   geo_blocked: 403,
+  sanctioned: 403,
   faucet_unavailable: 503,
   server_busy: 503,
   internal: 500,

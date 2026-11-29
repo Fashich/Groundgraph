@@ -3,6 +3,9 @@ import { resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { makeHarness, type Harness } from './helpers';
 
+/** Every ApiErrorCode, in the order of the union in packages/sdk/src/api-types.ts. */
+const CODES = new Set(['bad_request', 'unauthorized', 'view_only', 'tos_required', 'break_active', 'daily_limit_exceeded', 'oracle_stale', 'market_closed', 'slippage_exceeded', 'below_min_trade', 'insufficient_liquidity', 'not_found', 'rate_limited', 'geo_blocked', 'sanctioned', 'faucet_unavailable', 'server_busy', 'internal']);
+
 /** Every route of the route table in packages/sdk/src/api-types.ts must exist in the server and in the OpenAPI document. */
 const SRC = readFileSync(resolve(__dirname, '../../../packages/sdk/src/api-types.ts'), 'utf8');
 const table = SRC.slice(SRC.indexOf('Route table'));
@@ -74,7 +77,6 @@ describe('route table in api-types.ts', () => {
   });
 
   it('error bodies follow {error:{code,message,details?}} with ApiErrorCode values', async () => {
-    const codes = new Set(['bad_request', 'unauthorized', 'view_only', 'tos_required', 'break_active', 'daily_limit_exceeded', 'oracle_stale', 'market_closed', 'slippage_exceeded', 'below_min_trade', 'insufficient_liquidity', 'not_found', 'rate_limited', 'geo_blocked', 'faucet_unavailable', 'internal']);
     for (const res of [
       await h.app.inject({ url: '/auth/session' }),
       await h.app.inject({ url: '/markets/short' }),
@@ -85,15 +87,16 @@ describe('route table in api-types.ts', () => {
       expect(res.statusCode).toBeGreaterThanOrEqual(400);
       const b = res.json();
       expect(Object.keys(b)).toEqual(['error']);
-      expect(codes.has(b.error.code)).toBe(true);
+      expect(CODES.has(b.error.code)).toBe(true);
       expect(typeof b.error.message).toBe('string');
     }
   });
 
   it('every ApiErrorCode used by the server is a member of the contract union', () => {
-    const union = /export type ApiErrorCode =([\s\S]*?);/.exec(SRC)![1]!;
+    // comments stripped first: a ';' inside a member's comment must not end the union early
+    const union = /export type ApiErrorCode =([\s\S]*?);/.exec(SRC.replace(/\/\/[^\n]*/g, ''))![1]!;
     const members = [...union.matchAll(/'(\w+)'/g)].map((x) => x[1]!);
-    expect(members.length).toBe(16);
+    expect(members).toEqual([...CODES]);
     const errors = readFileSync(resolve(__dirname, '../src/errors.ts'), 'utf8');
     for (const m of members) expect(errors).toContain(`${m}:`);
   });
