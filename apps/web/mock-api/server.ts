@@ -648,11 +648,16 @@ route('POST', '/me/track/:wallet', (c) => {
   state.tracked.set(s.wallet, set);
   return { tracking: on };
 });
+const disputes = new Map<string, { id: string; message: string; status: 'open'; note: null; createdAt: string; resolvedAt: null }[]>();
 route('POST', '/flags/dispute', (c) => {
-  needSign(c);
-  if (String(c.body.message ?? '').trim().length < 10) throw new ApiFail(400, 'bad_request', 'Please add a few more details');
-  return { id: randomBytes(6).toString('hex') };
+  const s = needSign(c);
+  const message = String(c.body.message ?? '').trim();
+  if (message.length < 10) throw new ApiFail(400, 'bad_request', 'Please add a few more details');
+  const id = randomBytes(6).toString('hex');
+  disputes.set(s.wallet, [{ id, message, status: 'open', note: null, createdAt: new Date().toISOString(), resolvedAt: null }, ...(disputes.get(s.wallet) ?? [])]);
+  return { id };
 });
+route('GET', '/me/disputes', (c) => disputes.get(needSign(c).wallet) ?? []);
 route('POST', '/faucet/usdc', (c) => {
   const s = needSign(c);
   const last = faucetAt.get(s.wallet) ?? 0;
@@ -674,6 +679,7 @@ route('POST', '/__mock/reset', () => {
   state.reset();
   pending.clear();
   faucetAt.clear();
+  disputes.clear();
   for (const cl of clients) cl.ws.close();
   return { ok: true };
 });

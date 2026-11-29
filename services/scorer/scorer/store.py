@@ -304,12 +304,21 @@ def prune_radar(conn: psycopg.Connection, now: float, keep_full_hours: float = 4
         return cur.rowcount
 
 
-def prune_history(conn: psycopg.Connection, now: float, keep_days: float = 14.0) -> None:
-    """Keep every hourly score/feature row for keep_days, afterwards only the midnight row of each day."""
+def prune_history(conn: psycopg.Connection, now: float, keep_days: float = 14.0, keep_daily_days: float = 365.0) -> None:
+    """Keep every hourly score/feature row for keep_days, then only the midnight row of each day, and nothing older
+    than keep_daily_days (retention in the labeling policy). The latest row of a wallet is always kept, so a wallet the
+    scorer no longer sees keeps its last score (and its hidden label) instead of vanishing."""
     cutoff = dt(now - keep_days * 86400.0)
+    old = dt(now - keep_daily_days * 86400.0)
     with conn.cursor() as cur:
         cur.execute("DELETE FROM wallet_scores WHERE as_of < %s AND date_trunc('day', as_of) <> as_of", (cutoff,))
         cur.execute("DELETE FROM wallet_features WHERE as_of < %s AND date_trunc('day', as_of) <> as_of", (cutoff,))
+        for table in ("wallet_scores", "wallet_features"):
+            cur.execute(
+                f"DELETE FROM {table} t WHERE t.as_of < %s"
+                f" AND t.as_of < (SELECT max(l.as_of) FROM {table} l WHERE l.address = t.address)",
+                (old,),
+            )
 
 
 def write_track_record(conn: psycopg.Connection, result, data_source: str, model_version: str, run_at: float) -> int:

@@ -1,6 +1,6 @@
 /**
  * Drizzle schema. Mirrors packages/db/migrations/*.sql 1:1 (0001_init.sql + 0002_services.sql + 0002_services_indexer.sql
- * + 0003_sanctions.sql).
+ * + 0003_sanctions.sql + 0004_disputes.sql).
  * The SQL files are the source of truth; update this file whenever a migration changes a table.
  * numeric columns are strings in JS (never lose precision), timestamptz are Date.
  */
@@ -463,6 +463,9 @@ export const flagDisputes = pgTable('flag_disputes', {
   message: text('message').notNull(),
   status: text('status').notNull().default('open'),
   createdAt: tstz('created_at').notNull().default(sql`now()`),
+  /** 0004 */
+  note: text('note'),
+  resolvedAt: tstz('resolved_at'),
 });
 
 /** 0002 */

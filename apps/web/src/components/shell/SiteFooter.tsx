@@ -36,6 +36,9 @@ export function SiteFooter() {
             <Link href="/legal/risk" className={link}>
               Risk Disclosure
             </Link>
+            <Link href="/legal/labeling" className={link}>
+              Labeling Policy
+            </Link>
           </div>
         </div>
       </div>

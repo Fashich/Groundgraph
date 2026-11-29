@@ -184,6 +184,8 @@ async function main(): Promise<void> {
           fairValueRetentionDays: cfg.KEEPER_FAIRVALUE_RETENTION_DAYS,
           minLamports: cfg.minLamports,
           checkBalance: canSend,
+          disputeAlertDays: cfg.KEEPER_DISPUTE_ALERT_DAYS,
+          recordRetentionDays: cfg.KEEPER_RECORD_RETENTION_DAYS,
         }),
     },
     {

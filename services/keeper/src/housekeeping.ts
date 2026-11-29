@@ -15,15 +15,22 @@ export interface HousekeepingDeps {
   fairValueRetentionDays: number;
   minLamports: bigint;
   checkBalance: boolean;
+  /** an open wallet-flag dispute older than this many days raises an alert (the policy promises a decision within 14) */
+  disputeAlertDays: number;
+  /** decided disputes and the trading-break/limit activity log are deleted this many days after the fact */
+  recordRetentionDays: number;
 }
 
 export interface HousekeepingResult {
   oracleRows: number;
   fairValueRows: number;
   balanceLamports: bigint | null;
+  disputeRows: number;
+  activityRows: number;
+  openDisputes: number;
 }
 
-/** Prunes high-volume history and watches the keeper wallet balance. */
+/** Prunes high-volume history and expired records, watches the keeper wallet balance and the dispute review deadline. */
 export async function housekeeping(d: HousekeepingDeps): Promise<HousekeepingResult> {
   const now = d.now().getTime();
   const oracleCutoff = new Date(now - d.oracleRetentionDays * 86_400_000);
@@ -31,6 +38,11 @@ export async function housekeeping(d: HousekeepingDeps): Promise<HousekeepingRes
   const o = await d.sql`DELETE FROM oracle_status WHERE ts < ${oracleCutoff}`;
   // fair values of resolved markets are no longer served; open markets keep their history for the chart
   const f = await d.sql`DELETE FROM fair_values fv USING markets m WHERE fv.market_id = m.id AND fv.ts < ${fvCutoff} AND m.status <> 'open'`;
+  // retention (labeling policy): decided disputes and the activity log are kept for recordRetentionDays; open disputes stay
+  const recordCutoff = new Date(now - d.recordRetentionDays * 86_400_000);
+  const disp = await d.sql`DELETE FROM flag_disputes WHERE status <> 'open' AND resolved_at < ${recordCutoff}`;
+  const act = await d.sql`DELETE FROM user_activity WHERE ts < ${recordCutoff}`;
+  const openDisputes = await checkDisputes(d, now);
   let balance: bigint | null = null;
   if (d.checkBalance) {
     try {
@@ -53,6 +65,30 @@ export async function housekeeping(d: HousekeepingDeps): Promise<HousekeepingRes
       d.log.warn({ err: (err as Error).message }, 'balance check failed');
     }
   }
-  if (o.count + f.count > 0) d.log.info({ oracleRows: o.count, fairValueRows: f.count }, 'housekeeping pruned old rows');
-  return { oracleRows: o.count, fairValueRows: f.count, balanceLamports: balance };
+  if (o.count + f.count + disp.count + act.count > 0) {
+    d.log.info({ oracleRows: o.count, fairValueRows: f.count, disputeRows: disp.count, activityRows: act.count }, 'housekeeping pruned old rows');
+  }
+  return { oracleRows: o.count, fairValueRows: f.count, balanceLamports: balance, disputeRows: disp.count, activityRows: act.count, openDisputes };
+}
+
+/** Counts open disputes and alerts while any of them is older than disputeAlertDays, so the 14 day promise is kept. */
+async function checkDisputes(d: HousekeepingDeps, now: number): Promise<number> {
+  const rows = await d.sql<{ n: number; oldest: Date | null }[]>`SELECT count(*)::int AS n, min(created_at) AS oldest FROM flag_disputes WHERE status = 'open'`;
+  const { n, oldest } = rows[0]!;
+  d.metrics.openDisputes.set(n);
+  const key = 'disputes-overdue';
+  const ageDays = oldest ? (now - oldest.getTime()) / 86_400_000 : 0;
+  if (oldest && ageDays >= d.disputeAlertDays) {
+    d.metrics.alerts.inc({ severity: 'warn' });
+    await d.alerter.alert({
+      key,
+      severity: 'warn',
+      title: 'wallet-flag disputes are waiting for a decision',
+      message: `${n} open dispute(s); the oldest is ${Math.floor(ageDays)} days old and the policy promises a decision within 14 days. Review them with \`docker compose exec api node --import tsx src/cli/disputes.ts list\`.`,
+      fields: { open: n, oldestDays: Math.floor(ageDays) },
+    });
+  } else {
+    await d.alerter.resolve(key, 'dispute review', 'no dispute is overdue');
+  }
+  return n;
 }

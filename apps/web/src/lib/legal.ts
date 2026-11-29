@@ -1,8 +1,8 @@
-export type LegalDocKey = 'terms' | 'privacy' | 'risk';
+export type LegalDocKey = 'terms' | 'privacy' | 'risk' | 'labeling';
 
-export const LEGAL_KEYS: LegalDocKey[] = ['terms', 'privacy', 'risk'];
+export const LEGAL_KEYS: LegalDocKey[] = ['terms', 'privacy', 'risk', 'labeling'];
 
-export const LEGAL_TAB: Record<LegalDocKey, string> = { terms: 'Terms', privacy: 'Privacy', risk: 'Risk' };
+export const LEGAL_TAB: Record<LegalDocKey, string> = { terms: 'Terms', privacy: 'Privacy', risk: 'Risk', labeling: 'Labeling' };
 
 export interface LegalSection {
   n: string;

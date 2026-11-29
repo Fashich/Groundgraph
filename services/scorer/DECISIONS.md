@@ -152,7 +152,8 @@ Each entry: what was decided, why, and what it costs. Numbers quoted here come f
 * Decision: model weights, calibrator, run metadata and the model card text are JSON in `indexer_state`. Every table write
   is an upsert on the table's primary key. Batch jobs are guarded by `pg_try_advisory_lock`. No schema change was needed.
 * History pruning: after 48 h, `market_radar` keeps one row per hour. `wallet_scores` and `wallet_features` keep every
-  row for 14 days and afterwards only the midnight row of each day.
+  row for 14 days and afterwards only the midnight row of each day; midnight rows older than 365 days are deleted
+  except each wallet's latest row (retention in the Labeling Policy, `apps/web/content/legal/labeling.md`).
 * Why: restarts and two replicas must be safe, and the API reads the latest row per market, so thinning old rows does not
   change what it serves.
 

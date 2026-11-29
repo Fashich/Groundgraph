@@ -8,7 +8,7 @@ test.describe('responsive smoke', () => {
   });
 
   test('public pages fit the viewport', async ({ page }) => {
-    for (const path of ['/', '/legal/terms', '/legal/privacy', '/legal/risk', '/blocked', '/nope']) {
+    for (const path of ['/', '/legal/terms', '/legal/privacy', '/legal/risk', '/legal/labeling', '/blocked', '/nope']) {
       await page.goto(path);
       await expect(page.locator('body')).toBeVisible();
       await noHorizontalScroll(page);

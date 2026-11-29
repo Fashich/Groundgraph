@@ -166,6 +166,8 @@ Types are validated with zod at start; an invalid value stops the process with a
 | `KEEPER_ALERT_AFTER_ATTEMPTS` | `3` | failed attempts on one market before alerting |
 | `KEEPER_MIN_SOL` | `0.2` | low balance alert threshold |
 | `KEEPER_ORACLE_RETENTION_DAYS` / `KEEPER_FAIRVALUE_RETENTION_DAYS` | `7` / `14` | pruning horizon |
+| `KEEPER_RECORD_RETENTION_DAYS` | `365` | decided disputes and the activity log are deleted after this many days (Labeling Policy) |
+| `KEEPER_DISPUTE_ALERT_DAYS` | `7` | alert while a dispute has been open this long; the policy promises a decision within 14 days |
 | `KEEPER_METRICS_HOST` / `KEEPER_METRICS_PORT` | `0.0.0.0` / `9101` | `/metrics` and `/healthz` |
 | `ALERT_WEBHOOK_URL` | unset | Discord, Slack or any JSON endpoint; unset = alerts only in the log |
 | `ALERT_WEBHOOK_FORMAT` | `auto` | `auto`, `discord`, `slack`, `json` |

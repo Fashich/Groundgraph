@@ -303,3 +303,36 @@ def test_compute_radar_rows_is_pure_and_ignores_unscored_or_unflagged_wallets():
     rows = pipeline.compute_radar_rows([m], pos, NOW_TS, Params(), identity_calibrator(), "v-test")
     assert len(rows) == 1 and rows[0]["state"] == "ready" and rows[0]["n_flagged"] == 4
     assert rows[0]["p_above"] > 0.4 and rows[0]["vol_above"] == round(4 * 5000 * 1e6) and rows[0]["vol_below"] == 0
+
+
+def test_prune_history_keeps_hourly_then_daily_then_drops_old_rows_but_never_a_wallets_latest(db):
+    """Retention: hourly rows for 14 days, midnight rows up to 365 days, nothing older except each wallet's latest row."""
+    day = 86400.0
+    now = NOW_TS - (NOW_TS % day) + 12 * 3600  # noon UTC
+    rows = {
+        "a": [now - 1 * 3600, now - 20 * day + 3600, now - 20 * day - 12 * 3600, now - 400 * day - 12 * 3600],  # hourly, odd hour, midnight, very old
+        "b": [now - 500 * day - 12 * 3600],  # not scored for 500 days: its only (latest) row stays
+    }
+    with db.cursor() as cur:
+        for addr, stamps in rows.items():
+            for t in stamps:
+                cur.execute(
+                    "INSERT INTO wallet_scores (address, as_of, score, smart, top, contributions, reasons, model_version, data_source)"
+                    " VALUES (%s, %s, 50, false, false, '{}', '[]', 'm', 'onchain')",
+                    (addr, store.dt(t)),
+                )
+                cur.execute(
+                    "INSERT INTO wallet_features (address, as_of, whale_overlap, entry_timing, hit_rate, centrality, lead_time_min, n_markets)"
+                    " VALUES (%s, %s, 0, 0, 0, 0, 0, 0)",
+                    (addr, store.dt(t)),
+                )
+    db.commit()
+    store.prune_history(db, now)
+    db.commit()
+    for table in ("wallet_scores", "wallet_features"):
+        kept = q(db, f"SELECT address, extract(epoch FROM as_of)::float FROM {table} ORDER BY address, as_of")
+        assert [(a, round(t)) for a, t in kept] == [
+            ("a", round(now - 20 * day - 12 * 3600)),
+            ("a", round(now - 1 * 3600)),
+            ("b", round(now - 500 * day - 12 * 3600)),
+        ], table

@@ -18,6 +18,7 @@ export const qk = {
   track: ['trackRecord'] as const,
   positions: (t: string) => ['positions', t] as const,
   activity: ['activity'] as const,
+  disputes: ['myDisputes'] as const,
   balance: (w: string) => ['balance', w] as const,
   fair: (k: string) => ['fair', k] as const,
 };
@@ -50,6 +51,11 @@ export function useSession() {
     retry: false,
     refetchOnWindowFocus: true,
   });
+}
+
+/** Disputes sent from the signed-in wallet, with the reviewer's decision. */
+export function useMyDisputes(enabled: boolean) {
+  return useQuery({ queryKey: qk.disputes, queryFn: () => api.myDisputes(), enabled, retry: false, staleTime: 30_000 });
 }
 
 export function useMe(enabled = true) {
