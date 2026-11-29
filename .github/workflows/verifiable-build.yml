@@ -57,11 +57,14 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
           echo "built=$built onchain=$onchain"
-      # litesvm 0.18 needs rustc >= 1.97.1 (docs/VERSIONS.md); the program itself was built inside the image above
+      # litesvm 0.18 needs rustc >= 1.97.1 (docs/VERSIONS.md); the program itself was built inside the image above.
+      # That container runs as root and leaves target/ owned by root, so the host build uses its own target dir; the tests
+      # still load the binary from target/deploy/groundgraph.so, which stays readable.
       - uses: dtolnay/rust-toolchain@1.99.0
       - name: LiteSVM integration suite and adversarial fuzzer against this binary
         run: cargo +1.99.0 test -p groundgraph-tests
         env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/host-target
           FUZZ_CASES: 24
       - uses: actions/upload-artifact@v7
         with:
