@@ -35,6 +35,9 @@ export const keeperEnvShape = {
   /** Rows older than this are pruned by housekeeping. */
   KEEPER_ORACLE_RETENTION_DAYS: intEnv(7, 1, 365),
   KEEPER_FAIRVALUE_RETENTION_DAYS: intEnv(14, 1, 365),
+  /** Labeling policy: decided disputes and the activity log are deleted after this many days; an open dispute older than KEEPER_DISPUTE_ALERT_DAYS alerts. */
+  KEEPER_RECORD_RETENTION_DAYS: intEnv(365, 30, 3650),
+  KEEPER_DISPUTE_ALERT_DAYS: intEnv(7, 1, 14),
   KEEPER_METRICS_HOST: z.string().default('0.0.0.0'),
   KEEPER_METRICS_PORT: intEnv(9101, 1, 65535),
   METRICS_TOKEN: optStr(),

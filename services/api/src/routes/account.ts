@@ -1,6 +1,6 @@
-import { notDemo } from '@groundgraph/db';
+import { listDisputes, notDemo } from '@groundgraph/db';
 import { numericToBigInt } from '@groundgraph/svc-core';
-import type { ActivityRow, MeResp, MarketStatus, Paged, PositionRow, UserSettings } from '@groundgraph/sdk/api-types';
+import type { ActivityRow, DisputeRow, MeResp, MarketStatus, Paged, PositionRow, UserSettings } from '@groundgraph/sdk/api-types';
 import type { FastifyPluginAsync } from 'fastify';
 import { type ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
@@ -9,7 +9,7 @@ import { isValidSolanaAddress } from '../auth/siws';
 import type { AppContext } from '../context';
 import { fail } from '../errors';
 import { walletKey } from '../ratelimit';
-import { ActivityRowSchema, MeRespSchema, paged, PositionRowSchema, U64, UserSettingsSchema } from '../schemas';
+import { ActivityRowSchema, DisputeRowSchema, MeRespSchema, paged, PositionRowSchema, U64, UserSettingsSchema } from '../schemas';
 import { loadSettings, setLimitAndReminder, startBreak, toUserSettings } from '../services/limits';
 import { buildingRadar, effectiveStatusOf, radarSummaries, round } from '../services/markets';
 
@@ -275,4 +275,18 @@ export const accountRoutes = (ctx: AppContext): FastifyPluginAsync => async (ins
       return { id: String(rows[0]!.id) };
     },
   );
+
+  app.get('/me/disputes', { schema: { tags: ['account'], response: { 200: z.array(DisputeRowSchema) } } }, async (req): Promise<DisputeRow[]> => {
+    // only the wallet's own signer sees its disputes and the reviewer's notes
+    const s = requireSign(req);
+    const rows = await listDisputes(sql, { wallet: s.wallet, limit: 50 });
+    return rows.map((d) => ({
+      id: String(d.id),
+      message: d.message,
+      status: d.status,
+      note: d.note,
+      createdAt: d.createdAt.toISOString(),
+      resolvedAt: d.resolvedAt ? d.resolvedAt.toISOString() : null,
+    }));
+  });
 };

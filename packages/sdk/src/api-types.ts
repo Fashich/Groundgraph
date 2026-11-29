@@ -346,6 +346,16 @@ export interface UserSettings {
   sessionReminder: boolean;
   spentToday: U64;
 }
+/** A dispute sent from the signed-in wallet, with the reviewer's decision (labeling policy). */
+export interface DisputeRow {
+  id: string;
+  message: string;
+  /** open: not decided yet; info_requested: see note; hidden: label hidden; kept: label stays (see note); deleted: label hidden and app data deleted */
+  status: 'open' | 'info_requested' | 'hidden' | 'kept' | 'deleted';
+  note: string | null;
+  createdAt: IsoTime;
+  resolvedAt: IsoTime | null;
+}
 export interface ActivityRow {
   ts: IsoTime;
   type: 'buy' | 'sell' | 'merge' | 'redeem' | 'create' | 'break' | 'limit';
@@ -440,6 +450,7 @@ export type ApiErrorCode =
  *   POST /me/watch/:marketId   (toggle)                             -> {watching: boolean}
  *   POST /me/track/:wallet     (toggle)                             -> {tracking: boolean}
  *   POST /flags/dispute     {message}                               -> {id}
+ *   GET  /me/disputes                                               -> DisputeRow[] (sign session; newest first)
  * Devnet only
  *   POST /faucet/usdc       {wallet}                                -> {txSig, amount}   (mints test USDC, rate limited)
  * Ops

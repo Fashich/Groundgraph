@@ -46,7 +46,7 @@ test.describe('screens', () => {
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     await page.waitForTimeout(1500);
     await shot(page, '01-landing');
-    for (const doc of ['terms', 'privacy', 'risk']) {
+    for (const doc of ['terms', 'privacy', 'risk', 'labeling']) {
       await page.goto(`/legal/${doc}`);
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
       await shot(page, `02-legal-${doc}`);

@@ -1,7 +1,7 @@
 # Privacy Policy
 
 version: 2026-10-01
-updated: Oct 1, 2026
+updated: Nov 29, 2026
 read: 3 min read
 
 Groundgraph is wallet-only. We never ask for your name, email address or a password.
@@ -22,7 +22,10 @@ Your browser keeps a session cookie and the name of the wallet you last used so 
 We do not run advertising trackers and we never sell data.
 
 ## Dispute a flag
-If you believe your wallet is wrongly flagged, or you want its label hidden from the Radar, send a dispute from that wallet and we will review it. A wallet with a hidden label still trades normally.
+If you believe your wallet is wrongly flagged, or you want its label hidden from the Radar, send a dispute from that wallet. A request to hide your own label is always granted, and we decide every dispute within 14 days. The decision and the reviewer's note appear under "Your disputes" in the dispute dialog. A wallet with a hidden label still trades normally. The Labeling Policy describes the decisions in full.
+
+## How long we keep data
+Scores are kept hourly for 14 days and daily for 365 days, decided disputes and the activity log for 365 days, and sessions until they expire. The Labeling Policy lists every period.
 
 ## Your choices
-Disconnect at any time from the wallet menu. You can ask for the data tied to your address to be deleted by sending a dispute message from that wallet.
+Disconnect at any time from the wallet menu. To delete the data tied to your address, send a dispute from that wallet asking for deletion. Deletion removes your watchlist, tracked wallets, activity log, sessions and settings and hides your label; it keeps the record of your Terms acceptance, the dispute itself, and trades mirrored from the public chain. A running trading break is kept until it ends.

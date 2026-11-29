@@ -320,6 +320,14 @@ export const PositionRowSchema: z.ZodType<T.PositionRow> = z.object({
   radar: RadarSummarySchema,
   endsAt: Iso,
 });
+export const DisputeRowSchema: z.ZodType<T.DisputeRow> = z.object({
+  id: z.string(),
+  message: z.string(),
+  status: z.enum(['open', 'info_requested', 'hidden', 'kept', 'deleted']),
+  note: z.string().nullable(),
+  createdAt: Iso,
+  resolvedAt: Iso.nullable(),
+});
 export const ActivityRowSchema: z.ZodType<T.ActivityRow> = z.object({
   ts: Iso,
   type: z.enum(['buy', 'sell', 'merge', 'redeem', 'create', 'break', 'limit']),

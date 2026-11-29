@@ -37,7 +37,7 @@ test.describe('public pages', () => {
 
   test('legal pages render for every document and link to each other', async ({ page, wallet }) => {
     void wallet;
-    for (const doc of ['terms', 'privacy', 'risk']) {
+    for (const doc of ['terms', 'privacy', 'risk', 'labeling']) {
       await page.goto(`/legal/${doc}`);
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
       expect(await page.locator('article section, main section, [id^="s0"]').count()).toBeGreaterThan(0);
@@ -72,5 +72,25 @@ test.describe('share', () => {
     await expect(dialog.getByLabel('Blink link')).toHaveValue(new RegExp(`/actions/m/${m.id}`));
     await expect(dialog.getByLabel('Market link')).toHaveValue(new RegExp(`/markets/${m.id}`));
     await expect(dialog.getByRole('link', { name: /Post on X/ })).toHaveAttribute('href', /twitter\.com\/intent\/tweet/);
+  });
+});
+
+test.describe('wallet-flag disputes', () => {
+  test('a signed-in wallet sends a dispute and sees it under Your disputes, with a link to the labeling policy', async ({ page, wallet }) => {
+    void wallet;
+    await connectWallet(page, '/'); // the footer with the dispute link is on the landing page
+    await page.getByRole('button', { name: 'Dispute a wallet flag' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Dispute a wallet flag' });
+    await dialog.getByRole('textbox').fill('Please hide the label on my wallet, it is my own.');
+    await dialog.getByRole('button', { name: 'Send dispute' }).click();
+    await expect(page.getByText('Dispute sent')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Dispute a wallet flag' }).click();
+    const mine = page.getByRole('region', { name: 'Your disputes' });
+    await expect(mine).toContainText('Open, decided within 14 days');
+    await expect(mine).toContainText('Please hide the label on my wallet');
+    await dialog.getByRole('link', { name: 'Labeling Policy' }).click();
+    await expect(page).toHaveURL(/\/legal\/labeling$/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Labeling Policy' })).toBeVisible();
   });
 });

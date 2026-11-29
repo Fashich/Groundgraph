@@ -24,7 +24,7 @@ KEEPER_SEND_TRANSACTIONS=false node --import tsx src/index.ts
 | volatility | `KEEPER_VOL_REFRESH_MINUTES` (30) | SOL, BTC, ETH and every asset with an open market; `vol:{feed}` (TTL 2 h). Pyth Benchmarks with a key, otherwise public daily candles (Binance, then Coinbase, Kraken, CoinGecko; JUP never from Coinbase); a failure keeps the old value and backs off for 60 s |
 | settle | `KEEPER_SETTLE_INTERVAL_SECS` (10 s, 2 s while a window is open) | see below |
 | sanctions | `OFAC_REFRESH_HOURS` (24) | downloads the official OFAC SDN list (`OFAC_SDN_URL`, about 30 MB), takes every digital currency identifier that is a Solana address and replaces the `ofac-sdn` rows of `sanctioned_addresses` (delisted addresses are removed). A failed or incomplete download (wrong `Record_Count`, no closing tag, not an SDN file) changes nothing; `SanctionsListStale` fires after a week without a good refresh |
-| housekeeping | `KEEPER_HOUSEKEEPING_INTERVAL_MINUTES` (60) | prunes old `oracle_status` and `fair_values` of resolved markets, checks the wallet balance against `KEEPER_MIN_SOL` |
+| housekeeping | `KEEPER_HOUSEKEEPING_INTERVAL_MINUTES` (60) | prunes old `oracle_status` and `fair_values` of resolved markets, deletes decided disputes and `user_activity` older than `KEEPER_RECORD_RETENTION_DAYS` (open disputes are never deleted), alerts while a dispute has been open for `KEEPER_DISPUTE_ALERT_DAYS` (gauge `gg_keeper_open_disputes`), checks the wallet balance against `KEEPER_MIN_SOL` |
 | heartbeat | 5 s | `hb:keeper` (read by the API `/health`) |
 
 ## Settlement and the Pyth decision

@@ -279,7 +279,7 @@ describe('FairValueLoop', () => {
 });
 
 describe('housekeeping', () => {
-  const base = () => ({ sql: h.sql, log: silentLog, metrics: h.metrics, now: () => new Date('2027-01-15T08:00:00Z'), oracleRetentionDays: 7, fairValueRetentionDays: 14, minLamports: 200_000_000n });
+  const base = () => ({ sql: h.sql, log: silentLog, metrics: h.metrics, now: () => new Date('2027-01-15T08:00:00Z'), oracleRetentionDays: 7, fairValueRetentionDays: 14, minLamports: 200_000_000n, disputeAlertDays: 7, recordRetentionDays: 365 });
 
   it('prunes old oracle rows and old fair values of resolved markets only', async () => {
     const open = chainMarket({ settleTs: 1_800_100_000 });
@@ -305,5 +305,39 @@ describe('housekeeping', () => {
     poster.balance = 2_000_000_000n;
     await housekeeping({ ...base(), poster, alerter, checkBalance: true });
     expect(alerter.sent.map((a) => a.title)).toContain('resolved: keeper balance');
+  });
+
+  it('deletes decided disputes and activity after the retention period, never an open dispute', async () => {
+    await h.sql`DELETE FROM flag_disputes`;
+    await h.sql`DELETE FROM user_activity`;
+    const longAgo = new Date('2025-12-01T00:00:00Z'); // more than 365 days before 2027-01-15
+    const recent = new Date('2026-12-01T00:00:00Z');
+    await h.sql`INSERT INTO flag_disputes (wallet, message, status, note, created_at, resolved_at) VALUES
+      ('w1', 'old decided', 'kept', 'n', ${longAgo}, ${longAgo}),
+      ('w2', 'recently decided', 'hidden', null, ${longAgo}, ${recent}),
+      ('w3', 'old but still open', 'open', null, ${longAgo}, null)`;
+    await h.sql`INSERT INTO user_activity (wallet, type, summary, ts) VALUES ('w1', 'break', 'old', ${longAgo}), ('w1', 'limit', 'new', ${recent})`;
+    const res = await housekeeping({ ...base(), poster: new FakePoster(), alerter: memAlerter(), checkBalance: false });
+    expect(res).toMatchObject({ disputeRows: 1, activityRows: 1, openDisputes: 1 });
+    expect((await h.sql<{ message: string }[]>`SELECT message FROM flag_disputes ORDER BY id`).map((r) => r.message)).toEqual(['recently decided', 'old but still open']);
+    expect((await h.sql<{ summary: string }[]>`SELECT summary FROM user_activity`).map((r) => r.summary)).toEqual(['new']);
+  });
+
+  it('alerts while an open dispute is older than the alert threshold and resolves once it is decided', async () => {
+    await h.sql`DELETE FROM flag_disputes`;
+    const alerter = memAlerter();
+    const at = (days: number) => new Date(Date.parse('2027-01-15T08:00:00Z') - days * 86_400_000);
+    await h.sql`INSERT INTO flag_disputes (wallet, message, created_at) VALUES ('w1', 'six days old', ${at(6)})`;
+    await housekeeping({ ...base(), poster: new FakePoster(), alerter, checkBalance: false });
+    expect(alerter.sent).toEqual([]);
+    expect((await h.metrics.openDisputes.get()).values[0]!.value).toBe(1);
+
+    await h.sql`INSERT INTO flag_disputes (wallet, message, created_at) VALUES ('w2', 'eight days old', ${at(8)})`;
+    await housekeeping({ ...base(), poster: new FakePoster(), alerter, checkBalance: false });
+    expect(alerter.sent).toMatchObject([{ key: 'disputes-overdue', severity: 'warn', fields: { open: 2, oldestDays: 8 } }]);
+
+    await h.sql`UPDATE flag_disputes SET status = 'kept', note = 'checked', resolved_at = now() WHERE wallet = 'w2'`;
+    await housekeeping({ ...base(), poster: new FakePoster(), alerter, checkBalance: false });
+    expect(alerter.sent.map((a) => a.title)).toContain('resolved: dispute review');
   });
 });

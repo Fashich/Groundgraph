@@ -7,4 +7,5 @@ export * from './auth';
 export * from './settings';
 export * from './markets';
 export * from './sanctions';
+export * from './disputes';
 export { TABLE_NAMES_FOR_TEST } from './schema';

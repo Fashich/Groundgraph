@@ -1,5 +1,6 @@
 import type {
   ActivityRow,
+  DisputeRow,
   ApiError,
   ApiErrorCode,
   BuildBuySellReq,
@@ -163,6 +164,7 @@ export const api = {
   watch: (marketId: string) => request<{ watching: boolean }>('POST', `/me/watch/${encodeURIComponent(marketId)}`),
   track: (wallet: string) => request<{ tracking: boolean }>('POST', `/me/track/${encodeURIComponent(wallet)}`),
   dispute: (message: string) => request<{ id: string }>('POST', '/flags/dispute', { body: { message } }),
+  myDisputes: () => request<DisputeRow[]>('GET', '/me/disputes'),
 
   /* devnet */
   faucet: (wallet: string) => request<{ txSig: string; amount: string }>('POST', '/faucet/usdc', { body: { wallet } }),

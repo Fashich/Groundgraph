@@ -18,6 +18,7 @@ export function createKeeperMetrics(registry: prom.Registry) {
     settlementMode: gauge('gg_keeper_settlement_mode', '1 for the active settlement oracle', ['mode']),
     balance: gauge('gg_keeper_balance_lamports', 'Keeper wallet balance'),
     lastTick: gauge('gg_keeper_last_tick_timestamp_seconds', 'Unix time of the last completed iteration', ['loop']),
+    openDisputes: gauge('gg_keeper_open_disputes', 'Wallet-flag disputes waiting for a decision'),
     sanctionedAddresses: gauge('gg_keeper_sanctioned_addresses', 'Solana addresses on the OFAC SDN list after the last refresh'),
     sanctionsPublished: gauge('gg_keeper_sanctions_published_timestamp_seconds', 'Publish date of the OFAC SDN list loaded by the last refresh'),
     sanctionsRefreshed: gauge('gg_keeper_sanctions_refreshed_timestamp_seconds', 'Unix time the stored OFAC SDN list was last refreshed (read from the database, so it survives restarts)'),
