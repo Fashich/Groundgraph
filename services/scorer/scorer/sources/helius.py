@@ -259,12 +259,15 @@ class HeliusSource:
 
     def __init__(self, client: HeliusClient, pyth: PythBenchmarks | PublicCandles, params: Params, backfill_days: int = 120, universe_size: int = 120,
                  holders_per_mint: int = 10, seed_pages: int = 2, wallet_pages: int = 5, monthly_credits: int | None = None,
-                 run_credits: int | None = None, refresh_hours: float = 48.0):
+                 run_credits: int | None = None, refresh_hours: float = 48.0, max_pages_per_wallet: int = 20,
+                 neighbors_per_trader: int = 5):
         self.client, self.pyth, self.params = client, pyth, params
         self.backfill_days, self.universe_size = backfill_days, universe_size
         self.holders_per_mint, self.seed_pages, self.wallet_pages = holders_per_mint, seed_pages, wallet_pages
         # None: no credit accounting (unit tests that only count requests)
         self.monthly_credits, self.run_credits, self.refresh_s = monthly_credits, run_credits, refresh_hours * 3600.0
+        # a wallet with more history than this (100 transactions a page) is a bot or market maker: stop paging it
+        self.max_pages_per_wallet, self.neighbors_per_trader = max_pages_per_wallet, neighbors_per_trader
 
     @classmethod
     def from_settings(cls, settings: Settings, params: Params) -> "HeliusSource":
@@ -286,6 +289,8 @@ class HeliusSource:
             monthly_credits=int(env.get("HELIUS_MONTHLY_CREDITS", "800000")),
             run_credits=int(env.get("HELIUS_MAX_CREDITS_PER_RUN", "60000")),
             refresh_hours=float(env.get("HELIUS_REFRESH_HOURS", "48")),
+            max_pages_per_wallet=int(env.get("HELIUS_MAX_PAGES_PER_WALLET", "20")),
+            neighbors_per_trader=int(env.get("HELIUS_NEIGHBORS_PER_TRADER", "5")),
         )
 
     # ---- credit accounting
@@ -362,7 +367,7 @@ class HeliusSource:
         funder = cp.get("funder")
         done = False
         pages = 0
-        while pages < self.wallet_pages and not self.client.enhanced.exhausted():
+        while pages < self.wallet_pages and cp.get("pages", 0) + pages < self.max_pages_per_wallet and not self.client.enhanced.exhausted():
             txs = self.client.enhanced_transactions(wallet, before=before, limit=100)
             pages += 1
             rows: list[tuple] = []
@@ -389,6 +394,11 @@ class HeliusSource:
                 done = True
                 break
         out = {"before": before, "done": done, "funder": funder, "pages": cp.get("pages", 0) + pages}
+        if not done and out["pages"] >= self.max_pages_per_wallet:
+            # a high-frequency wallet: its 120 days would cost hundreds of pages. Keep what was fetched, stop paging,
+            # and leave it out of the dataset (a truncated history would look like a wallet that just started)
+            out.update({"done": True, "truncated": True})
+            done = True
         if done:
             out["refreshed_at"] = now
         return out
@@ -448,9 +458,12 @@ class HeliusSource:
             conn.commit()
         uni = uni or {"wallets": []}  # no universe yet and no credits left to seed one
         cps = store.load_state(conn, STATE_CHECKPOINT) or {"wallets": {}}
+        uni, n_added = self._add_groundgraph_wallets(conn, uni, cps)
         conn.commit()
+        priority = set(uni.get("groundgraph", [])) | set(uni.get("neighbors", []))
+        order = [w for w in uni["wallets"] if w in priority] + [w for w in uni["wallets"] if w not in priority]
         n_done = n_new = 0
-        for w in uni["wallets"]:
+        for w in order:
             cp = cps["wallets"].get(w, {})
             if cp.get("done"):
                 continue
@@ -464,9 +477,10 @@ class HeliusSource:
             n_new += 1
             store.save_state(conn, STATE_CHECKPOINT, cps)  # checkpoint after every wallet: a crash loses at most one
             conn.commit()
-        # finished wallets whose last refresh is the oldest go first, while the budget lasts
+        # finished wallets whose last refresh is the oldest go first, while the budget lasts (bots are not refreshed)
         due = sorted(
-            (c.get("refreshed_at", 0.0), w) for w, c in cps["wallets"].items() if c.get("done") and now - c.get("refreshed_at", 0.0) >= self.refresh_s
+            (c.get("refreshed_at", 0.0), w) for w, c in cps["wallets"].items()
+            if c.get("done") and not c.get("truncated") and now - c.get("refreshed_at", 0.0) >= self.refresh_s
         )
         n_refreshed = 0
         for _, w in due:
@@ -493,7 +507,39 @@ class HeliusSource:
         store.save_state(conn, STATE_BALANCES, bal)
         conn.commit()
         return {"universe": len(uni["wallets"]), "wallets_done": n_done, "wallets_this_run": n_new, "wallets_refreshed": n_refreshed,
-                "requests": self.client.requests_made}
+                "high_frequency_skipped": sum(1 for c in cps["wallets"].values() if c.get("truncated")),
+                "groundgraph_traders": len(uni.get("groundgraph", [])), "groundgraph_added": n_added, "requests": self.client.requests_made}
+
+    def _add_groundgraph_wallets(self, conn: psycopg.Connection, uni: dict, cps: dict) -> tuple[dict, int]:
+        """Put Groundgraph's own traders in the universe (their scores are what a market's radar reads), plus the wallets
+        they move SOL with once their history is in. Saved with the universe; returns it and how many wallets were added."""
+        known = set(uni["wallets"])
+        added: list[str] = []
+        gg = store.read_groundgraph_traders(conn)
+        for w in gg:
+            if w not in known:
+                known.add(w)
+                added.append(w)
+        traders = sorted(set(uni.get("groundgraph", [])) | set(gg))
+        changed = traders != uni.get("groundgraph", [])
+        uni = {**uni, "groundgraph": traders}
+        expanded = set(uni.get("expanded", []))
+        neighbors = list(uni.get("neighbors", []))
+        for w in uni["groundgraph"]:
+            if w in expanded or not cps["wallets"].get(w, {}).get("done"):
+                continue
+            for n in store.read_sol_counterparties(conn, w, DS_HELIUS, self.neighbors_per_trader):
+                if n not in known:
+                    known.add(n)
+                    added.append(n)
+                    neighbors.append(n)
+            expanded.add(w)
+        if changed or added or expanded != set(uni.get("expanded", [])):
+            uni = {**uni, "wallets": added + uni["wallets"], "expanded": sorted(expanded), "neighbors": neighbors}
+            store.save_state(conn, STATE_UNIVERSE, uni)
+            if added:
+                log.info("universe: %d Groundgraph traders, %d wallets added this run", len(uni["groundgraph"]), len(added))
+        return uni, len(added)
 
     # ---- dataset
     def load_dataset(self, conn: psycopg.Connection, now: float) -> Dataset:
@@ -515,7 +561,9 @@ class HeliusSource:
         cps = (store.load_state(conn, STATE_CHECKPOINT) or {}).get("wallets", {})
         bal = store.load_state(conn, STATE_BALANCES) or {}
         conn.commit()
-        wallets = [w for w in uni if cps.get(w, {}).get("done")]
+        gg = set((store.load_state(conn, STATE_UNIVERSE) or {}).get("groundgraph", []))
+        conn.commit()
+        wallets = [w for w in uni if cps.get(w, {}).get("done") and (not cps[w].get("truncated") or w in gg)]
         if len(wallets) < 20:
             raise HeliusError(f"only {len(wallets)} wallets are backfilled so far; the backfill continues on the next run")
         wset = set(wallets)

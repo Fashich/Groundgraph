@@ -335,3 +335,28 @@ def write_track_record(conn: psycopg.Connection, result, data_source: str, model
              for r in result.rows],
         )
     return int(run_id)
+
+
+def read_groundgraph_traders(conn: psycopg.Connection, limit: int = 200) -> list[str]:
+    """Wallets that traded on Groundgraph markets (the indexer's trades table), most recent first.
+
+    The radar of a market is built from the scores of the wallets holding positions in it, so these are the wallets
+    whose mainnet history matters most: a Solana address is the same on devnet and mainnet.
+    """
+    with conn.cursor() as cur:
+        cur.execute("SELECT wallet FROM trades GROUP BY wallet ORDER BY max(ts) DESC, wallet LIMIT %s", (limit,))
+        return [r[0] for r in cur.fetchall()]
+
+
+def read_sol_counterparties(conn: psycopg.Connection, wallet: str, data_source: str, limit: int) -> list[str]:
+    """Wallets that sent SOL to or received SOL from `wallet`, by total USD moved (pseudo nodes like dex:SOL excluded)."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """SELECT other FROM (
+                 SELECT CASE WHEN src = %(w)s THEN dst ELSE src END AS other, amount_usd
+                 FROM wallet_edges WHERE data_source = %(ds)s AND mint = 'SOL' AND (src = %(w)s OR dst = %(w)s)
+               ) e WHERE other NOT LIKE 'dex:%%' AND other <> %(w)s
+               GROUP BY other ORDER BY sum(amount_usd) DESC, other LIMIT %(n)s""",
+            {"w": wallet, "ds": data_source, "n": limit},
+        )
+        return [r[0] for r in cur.fetchall()]

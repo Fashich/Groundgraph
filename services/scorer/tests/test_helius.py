@@ -511,3 +511,79 @@ def test_probe_reports_a_rejected_key():
     responses.add(responses.GET, re.compile(r"https://api\.helius\.xyz/.*"), status=401, json={"error": "invalid api key"})
     rep = probe(make_source(), NOW_TS)
     assert rep["enhanced"]["ok"] is False and "401" in rep["enhanced"]["error"] and KEY not in json.dumps(rep)
+
+
+# --------------------------------------------------------------------------- price cache days, Groundgraph traders, bots
+@responses.activate
+def test_price_cache_buckets_are_utc_days_whatever_the_window_start():
+    responses.add_callback(responses.GET, re.compile(r"https://benchmarks\.example\.test" + re.escape(SHIM_PATH) + ".*"), callback=pyth_callback)
+    py = PythBenchmarks("https://benchmarks.example.test", JsonClient(sleep=lambda s: None))
+    cache: dict = {}
+    midnight = 1789000000.0 - (1789000000.0 % 86400)
+    t_end = midnight + 12 * DAY + 5 * 3600
+    a = py.load_series(["SOL"], midnight + 7 * 3600 + 123, t_end, cache.get, cache.__setitem__)  # the backfill's window
+    n_calls = len(responses.calls)
+    b = py.load_series(["SOL"], midnight, t_end, cache.get, cache.__setitem__)  # the dataset build's window
+    assert len(responses.calls) - n_calls == 2  # only the two days not yet closed, never the whole history again
+    assert all(int(k.rsplit(":", 1)[1]) % 86400 == 0 for k in cache)
+    assert a["SOL"].t0 >= midnight + 7 * 3600 + 123 > b["SOL"].t0  # each series still starts at its own window
+
+
+def add_groundgraph_trade(conn, wallet, sig="gg-sig-1"):
+    from fixtures import insert_market
+
+    insert_market(conn, "GgMarket11111111111111111111111111111111111", "SOL", 0.5, 100.0, 48.0)
+    with conn.cursor() as cur:
+        cur.execute(
+            """INSERT INTO trades(market_id, wallet, side, direction, usdc, shares, fee_usdc, price_after, tx_sig, ix_index, slot, ts)
+               VALUES ('GgMarket11111111111111111111111111111111111', %s, 'above', 'buy', 5000000, 5000000, 0, 0.5, %s, 0, 1, now())""",
+            (wallet, sig),
+        )
+    conn.commit()
+
+
+@pytest.mark.db
+def test_groundgraph_traders_are_read_most_recent_first(db):
+    add_groundgraph_trade(db, "TraderOld", "s1")
+    add_groundgraph_trade(db, "TraderNew", "s2")
+    with db.cursor() as cur:
+        cur.execute("UPDATE trades SET ts = now() - interval '1 day' WHERE wallet = 'TraderOld'")
+    db.commit()
+    assert store.read_groundgraph_traders(db) == ["TraderNew", "TraderOld"]
+
+
+@pytest.mark.db
+@responses.activate
+def test_groundgraph_traders_are_backfilled_first_and_bring_their_sol_counterparties(db):
+    wallets = fake_world()
+    install_mocks(wallets, NOW_TS)
+    gg = wallets[10]  # index 10: its first funder in the mocked history is "BigFunder", not in the universe
+    add_groundgraph_trade(db, gg)
+    src = make_source(budget=8)  # 6 seed pages + the 2 pages of exactly one wallet
+    out = src.backfill(db, NOW_TS)
+    cp = store.load_state(db, "scorer:helius:checkpoint")["wallets"]
+    assert [w for w, c in cp.items() if c.get("done")] == [gg] and out["groundgraph_traders"] == 1
+    # next run: the finished trader's SOL counterparties join the universe, ahead of the ordinary wallets
+    make_source(budget=8).backfill(db, NOW_TS)
+    uni = store.load_state(db, "scorer:helius:universe")
+    assert "BigFunder" in uni["neighbors"] and uni["wallets"][0] == "BigFunder" and uni["expanded"] == [gg]
+
+
+@pytest.mark.db
+@responses.activate
+def test_high_frequency_wallets_stop_paging_and_stay_out_of_the_dataset(db):
+    wallets = fake_world()
+    install_mocks(wallets, NOW_TS)
+    src = make_source()
+    src.max_pages_per_wallet = 1  # every mocked wallet has 2 pages: all of them look high-frequency
+    add_groundgraph_trade(db, wallets[3])  # ...but a Groundgraph trader is kept for the radar
+    out = src.backfill(db, NOW_TS)
+    cp = store.load_state(db, "scorer:helius:checkpoint")["wallets"]
+    assert all(c["done"] and c["truncated"] and c["pages"] == 1 for c in cp.values())
+    assert out["high_frequency_skipped"] == len(wallets)
+    with pytest.raises(HeliusError, match="only 1 wallets are backfilled"):
+        src.build_dataset(db, NOW_TS)
+    # bots are never refreshed
+    later = make_source()
+    later.refresh_s = 0.0
+    assert later.backfill(db, NOW_TS + DAY)["wallets_refreshed"] == 0
