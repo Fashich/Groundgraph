@@ -20,7 +20,27 @@
   },
   "pnpm": {
     "overrides": {
-      "jito-ts>@solana/web3.js": "1.99.0"
+      "jito-ts>@solana/web3.js": "1.99.0",
+      "fast-uri@>=3.0.0 <3.1.9": "3.1.9",
+      "fast-uri@>=4.0.0 <4.2.3": "4.2.4",
+      "satori>fflate": "0.7.5"
+    },
+    "auditConfig": {
+      "ignoreGhsas": [
+        "GHSA-3gc7-fjrx-p6mg",
+        "GHSA-w5hq-g745-h8pq",
+        "GHSA-528h-pc64-c93x",
+        "GHSA-hqr4-qq8f-hg3x",
+        "GHSA-mjw6-4jj6-33hc",
+        "GHSA-82x6-q7mm-w9cf",
+        "GHSA-v5mp-jgw5-2x6j",
+        "GHSA-4qx8-w7c3-pj3p",
+        "GHSA-9j65-hcg3-gc64",
+        "GHSA-9qmh-m7c6-f92p",
+        "GHSA-h895-cgqg-jf52",
+        "GHSA-3g3m-2fjr-6pw4",
+        "GHSA-g3hv-75wg-m249"
+      ]
     }
   }
 }

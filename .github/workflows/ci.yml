@@ -45,6 +45,9 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # accepted advisories are listed, with the reason, in SECURITY.md and pnpm.auditConfig.ignoreGhsas in package.json
+      - name: No unreviewed high severity advisory in the npm dependencies
+        run: pnpm audit --audit-level high
       - name: Create the test databases from the migrations
         env:
           PGPASSWORD: groundgraph
@@ -63,6 +66,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test -p groundgraph --lib
+      # RustSec advisories; the two ignored ones are explained in SECURITY.md (no fix inside the Solana SDK's range,
+      # not reachable from the program). Unmaintained and unsound notices are reported as warnings.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+      - name: No unreviewed RustSec vulnerability in Cargo.lock
+        run: cargo audit --ignore RUSTSEC-2026-0387 --ignore RUSTSEC-2026-0620
 
   scorer:
     name: scorer tests
