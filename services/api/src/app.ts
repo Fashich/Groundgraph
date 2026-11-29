@@ -9,6 +9,7 @@ import { hasZodFastifySchemaValidationErrors, jsonSchemaTransform, serializerCom
 import { Histogram } from 'prom-client';
 import { countryOf, loadSession } from './auth/session';
 import type { AppContext } from './context';
+import { installRequestDeadline, isDatabaseUnavailable, SERVER_BUSY_MESSAGE } from './deadline';
 import { ApiHttpError, errorBody } from './errors';
 import { accountRoutes } from './routes/account';
 import { actionsRoutes } from './routes/actions';
@@ -118,6 +119,8 @@ export async function buildApp(ctx: AppContext, opts: { subscriber?: import('ior
 
   /* ------------------------------ observability + headers ------------------------------ */
 
+  installRequestDeadline(app, cfg.REQUEST_DEADLINE_MS);
+
   const httpHist = new Histogram({ name: 'gg_http_request_duration_seconds', help: 'HTTP request duration', labelNames: ['method', 'route', 'status'], buckets: [0.005, 0.02, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5], registers: [ctx.registry] });
   app.addHook('onResponse', async (req, reply) => {
     const route = req.routeOptions?.url ?? 'unmatched';
@@ -163,6 +166,12 @@ export async function buildApp(ctx: AppContext, opts: { subscriber?: import('ior
       status = err.statusCode;
       code = 'bad_request';
       message = err.statusCode === 413 ? 'Request body too large' : err.message || 'Bad request';
+    } else if (isDatabaseUnavailable(err)) {
+      status = 503;
+      code = 'server_busy';
+      message = SERVER_BUSY_MESSAGE;
+      reply.header('retry-after', '30');
+      req.log.warn({ err: { message: err.message, code: err.code } }, 'database unavailable');
     } else {
       req.log.error({ err: { message: err.message, stack: err.stack, code: err.code } }, 'unhandled error');
     }

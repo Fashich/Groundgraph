@@ -400,6 +400,7 @@ export type ApiErrorCode =
   | 'rate_limited'
   | 'geo_blocked'
   | 'faucet_unavailable'
+  | 'server_busy' // the database or the API did not answer in time; retry shortly
   | 'internal';
 
 /* ----------------------------- Route table -----------------------------

@@ -30,6 +30,8 @@ export const apiEnvShape = {
   FAUCET_MAX_PER_WALLET_PER_DAY: intEnv(3, 1, 1000),
   FAUCET_MAX_PER_IP_PER_DAY: intEnv(6, 1, 10_000),
   RATE_LIMIT_PER_MINUTE: intEnv(600, 10, 100_000),
+  /** Answer 503 server_busy when a request is still running after this many ms (0 = off). Below the ~30 s the web proxy waits. */
+  REQUEST_DEADLINE_MS: intEnv(25_000, 0, 600_000),
   /** If set, GET /metrics requires `Authorization: Bearer <token>` */
   METRICS_TOKEN: optStr(),
   WS_MAX_CONNECTIONS_PER_IP: intEnv(30, 1, 10_000),

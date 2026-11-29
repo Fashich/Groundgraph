@@ -55,6 +55,9 @@ export function qs(params?: Query): string {
   return s ? `?${s}` : '';
 }
 
+/** statuses a reverse proxy returns on its own when the upstream API does not answer */
+const GATEWAY_STATUS = new Set([500, 502, 503, 504]);
+
 async function request<T>(method: string, path: string, opts: { body?: unknown; query?: Query; signal?: AbortSignal } = {}): Promise<T> {
   let res: Response;
   try {
@@ -81,6 +84,10 @@ async function request<T>(method: string, path: string, opts: { body?: unknown; 
   }
   if (!res.ok) {
     const err = (json as ApiError | undefined)?.error;
+    if (!err && GATEWAY_STATUS.has(res.status)) {
+      // no API error body: the proxy in front of the API gave up waiting (the API or its database is stalled)
+      throw new ApiRequestError(res.status, 'server_busy', 'The Groundgraph server did not answer in time. Try again in a minute.');
+    }
     throw new ApiRequestError(res.status, err?.code ?? (res.status === 401 ? 'unauthorized' : 'internal'), err?.message ?? `Request failed (${res.status})`, err?.details);
   }
   return json as T;
