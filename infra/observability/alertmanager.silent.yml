@@ -1,0 +1,5 @@
+# Used when ALERT_WEBHOOK_URL is empty: alerts are still visible at http://127.0.0.1:9093 and in Grafana, nothing is sent.
+route:
+  receiver: none
+receivers:
+  - name: none

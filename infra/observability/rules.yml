@@ -1,0 +1,51 @@
+# Alert rules. Simulated in CI with `promtool test rules rules.test.yml`.
+groups:
+  - name: groundgraph
+    rules:
+      - alert: ServiceDown
+        expr: up{job=~"api|indexer|keeper"} == 0
+        for: 3m
+        labels: { severity: critical }
+        annotations:
+          summary: '{{ $labels.job }} is not answering /metrics'
+          description: 'Prometheus could not scrape {{ $labels.job }} for 3 minutes. Check `docker compose ps` and `docker compose logs {{ $labels.job }}`.'
+
+      - alert: MarketOverdue
+        expr: max(gg_keeper_overdue_markets) > 0
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: '{{ $value }} market(s) past settle_ts + 1 hour are still neither settled nor voided'
+          description: 'The void should have landed by now. Look for void failures in `docker compose logs keeper`; the scheduled keeper-safety workflow voids them too.'
+
+      - alert: IndexerLagging
+        expr: max(gg_indexer_lag_slots) > 1500
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: 'indexer is {{ $value }} slots behind the chain (about 10 minutes)'
+          description: 'Usually RPC rate limits. The app shows stale trades and positions until it catches up.'
+
+      - alert: IndexerStalled
+        expr: time() - max(gg_indexer_last_poll_timestamp_seconds) > 300
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: 'indexer has not completed a poll for {{ $value | humanizeDuration }}'
+          description: 'The process is up but not making progress. Check `docker compose logs indexer`.'
+
+      - alert: KeeperBalanceLow
+        expr: max(gg_keeper_balance_lamports) < max(gg_keeper_min_balance_lamports)
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: 'keeper wallet has {{ $value | humanize }} lamports, below KEEPER_MIN_SOL'
+          description: 'Settlements and voids stop when it runs out. Send devnet SOL from https://faucet.solana.com to the keeper address in its start-up log.'
+
+      - alert: KeeperLoopStuck
+        expr: time() - max by (loop) (gg_keeper_last_tick_timestamp_seconds{loop=~"oracle|settle|heartbeat"}) > 600
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: 'keeper loop {{ $labels.loop }} has not completed an iteration for 10 minutes'
+          description: 'Every loop has a deadline, so this means it fails each time. Check `docker compose logs keeper`.'

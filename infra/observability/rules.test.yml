@@ -1,0 +1,113 @@
+# Simulates each alert condition: `promtool test rules rules.test.yml` (CI runs it in the official prom/prometheus image).
+rule_files: [rules.yml]
+evaluation_interval: 1m
+
+tests:
+  # A market stays open after its void deadline (the gauge already includes the 10 minute margin).
+  - interval: 1m
+    input_series:
+      - series: 'gg_keeper_overdue_markets{job="keeper",service="keeper"}'
+        values: '0 0 1 1 1 1 1 1 1 1'
+    alert_rule_test:
+      - { eval_time: 1m, alertname: MarketOverdue, exp_alerts: [] }
+      - { eval_time: 5m, alertname: MarketOverdue, exp_alerts: [] } # pending: 3m of the 5m
+      - eval_time: 8m
+        alertname: MarketOverdue
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations:
+              summary: '1 market(s) past settle_ts + 1 hour are still neither settled nor voided'
+              description: 'The void should have landed by now. Look for void failures in `docker compose logs keeper`; the scheduled keeper-safety workflow voids them too.'
+
+  # Indexer lag above 1500 slots for 10 minutes; a short spike does not alert.
+  - interval: 1m
+    input_series:
+      - series: 'gg_indexer_lag_slots{job="indexer",service="indexer"}'
+        values: '100 3000 100 2000x14'
+    alert_rule_test:
+      - { eval_time: 2m, alertname: IndexerLagging, exp_alerts: [] }
+      - { eval_time: 10m, alertname: IndexerLagging, exp_alerts: [] }
+      - eval_time: 14m
+        alertname: IndexerLagging
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: 'indexer is 2000 slots behind the chain (about 10 minutes)'
+              description: 'Usually RPC rate limits. The app shows stale trades and positions until it catches up.'
+
+  # Indexer process up but its last successful poll stays at t=0.
+  - interval: 1m
+    input_series:
+      - series: 'gg_indexer_last_poll_timestamp_seconds{job="indexer",service="indexer"}'
+        values: '0x15'
+    alert_rule_test:
+      - { eval_time: 6m, alertname: IndexerStalled, exp_alerts: [] } # 360s old, pending
+      - eval_time: 10m
+        alertname: IndexerStalled
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations:
+              summary: 'indexer has not completed a poll for 10m 0s'
+              description: 'The process is up but not making progress. Check `docker compose logs indexer`.'
+
+  # Keeper balance drops below KEEPER_MIN_SOL (0.05 SOL = 50,000,000 lamports).
+  - interval: 1m
+    input_series:
+      - series: 'gg_keeper_balance_lamports{job="keeper",service="keeper"}'
+        values: '90000000 90000000 40000000x10'
+      - series: 'gg_keeper_min_balance_lamports{job="keeper",service="keeper"}'
+        values: '50000000x12'
+    alert_rule_test:
+      - { eval_time: 1m, alertname: KeeperBalanceLow, exp_alerts: [] }
+      - { eval_time: 5m, alertname: KeeperBalanceLow, exp_alerts: [] }
+      - eval_time: 8m
+        alertname: KeeperBalanceLow
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations:
+              summary: 'keeper wallet has 40M lamports, below KEEPER_MIN_SOL'
+              description: 'Settlements and voids stop when it runs out. Send devnet SOL from https://faucet.solana.com to the keeper address in its start-up log.'
+
+  # A keeper that does not send transactions leaves both gauges at 0: no alert.
+  - interval: 1m
+    input_series:
+      - series: 'gg_keeper_balance_lamports{job="keeper",service="keeper"}'
+        values: '0x12'
+      - series: 'gg_keeper_min_balance_lamports{job="keeper",service="keeper"}'
+        values: '0x12'
+    alert_rule_test:
+      - { eval_time: 10m, alertname: KeeperBalanceLow, exp_alerts: [] }
+
+  # A service stops answering scrapes.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="keeper",instance="keeper:9101"}'
+        values: '1 1 0 0 0 0 0'
+      - series: 'up{job="api",instance="api:8787"}'
+        values: '1x6'
+    alert_rule_test:
+      - { eval_time: 3m, alertname: ServiceDown, exp_alerts: [] }
+      - eval_time: 6m
+        alertname: ServiceDown
+        exp_alerts:
+          - exp_labels: { severity: critical, job: keeper, instance: 'keeper:9101' }
+            exp_annotations:
+              summary: 'keeper is not answering /metrics'
+              description: 'Prometheus could not scrape keeper for 3 minutes. Check `docker compose ps` and `docker compose logs keeper`.'
+
+  # The settle loop stops completing iterations while the heartbeat keeps going.
+  - interval: 1m
+    input_series:
+      - series: 'gg_keeper_last_tick_timestamp_seconds{job="keeper",service="keeper",loop="settle"}'
+        values: '0x20'
+      - series: 'gg_keeper_last_tick_timestamp_seconds{job="keeper",service="keeper",loop="heartbeat"}'
+        values: '0+60x20'
+    alert_rule_test:
+      - { eval_time: 11m, alertname: KeeperLoopStuck, exp_alerts: [] }
+      - eval_time: 13m
+        alertname: KeeperLoopStuck
+        exp_alerts:
+          - exp_labels: { severity: critical, loop: settle }
+            exp_annotations:
+              summary: 'keeper loop settle has not completed an iteration for 10 minutes'
+              description: 'Every loop has a deadline, so this means it fails each time. Check `docker compose logs keeper`.'

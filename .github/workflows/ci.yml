@@ -115,6 +115,53 @@ jobs:
           path: apps/web/test-results
           retention-days: 7
 
+  observability:
+    name: monitoring config and alert rules
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Alert rules fire on the simulated conditions (and stay quiet otherwise)
+        run: docker run --rm -v "$PWD/infra/observability:/cfg:ro" --entrypoint promtool prom/prometheus:v3.5.0 test rules /cfg/rules.test.yml
+      - name: Prometheus and Alertmanager configs are valid
+        run: |
+          mkdir -p /tmp/promdata && printf none > /tmp/promdata/.metrics_token
+          docker run --rm -v "$PWD/infra/observability:/etc/prometheus:ro" -v /tmp/promdata:/prometheus --entrypoint promtool prom/prometheus:v3.5.0 check config /etc/prometheus/prometheus.yml
+          for f in alertmanager.discord.yml alertmanager.silent.yml; do
+            docker run --rm -v "$PWD/infra/observability:/cfg:ro" --entrypoint amtool prom/alertmanager:v0.28.1 check-config "/cfg/$f"
+          done
+      - name: The monitoring stack starts, loads the rules and provisions the dashboard
+        env:
+          SESSION_SECRET: ci-only-not-a-secret
+          POSTGRES_PASSWORD: ci-only-not-a-secret
+        run: |
+          docker compose --profile observability up -d prometheus alertmanager grafana
+          # Prometheus syncs its static targets a few seconds after reporting ready, Grafana provisions dashboards after
+          # its HTTP server is up: poll each check for up to a minute and print what was served if it never holds.
+          up() {
+            for i in $(seq 1 30); do curl -fsS -o /dev/null "$2" && { echo "ok: $1"; return 0; }; sleep 2; done
+            echo "FAILED: $1 ($2)"; return 1
+          }
+          check() {
+            local name="$1" url="$2" filter="$3" out=""
+            for i in $(seq 1 30); do
+              out=$(curl -fsS -u admin:admin "$url" 2>&1) && echo "$out" | jq -e "$filter" >/dev/null 2>&1 && { echo "ok: $name"; return 0; }
+              sleep 2
+            done
+            echo "FAILED: $name"; echo "$out" | head -c 3000; echo; return 1
+          }
+          up "Prometheus ready" http://127.0.0.1:9090/-/ready
+          up "Alertmanager ready" http://127.0.0.1:9093/-/ready
+          check "Grafana healthy" http://127.0.0.1:3001/api/health '.database == "ok"'
+          check "6 alert rules loaded" http://127.0.0.1:9090/api/v1/rules '[.data.groups[].rules[]] | length == 6'
+          check "3 scrape targets" http://127.0.0.1:9090/api/v1/targets '[.data.activeTargets[].labels.job] | sort == ["api","indexer","keeper"]'
+          check "dashboard with 12 panels" http://127.0.0.1:3001/api/dashboards/uid/groundgraph-overview '.dashboard.panels | length == 12'
+      - if: always()
+        run: docker compose --profile observability logs --no-color prometheus alertmanager grafana | tail -n 80
+        env:
+          SESSION_SECRET: ci-only-not-a-secret
+          POSTGRES_PASSWORD: ci-only-not-a-secret
+
   docker:
     name: docker images build
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'

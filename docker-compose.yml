@@ -99,6 +99,11 @@ services:
       KEEPER_KEYPAIR: /run/secrets/keeper.json
       KEEPER_SETTLEMENT_ORACLE: ${KEEPER_SETTLEMENT_ORACLE:-auto}
       KEEPER_PUSH_FEED_ASSETS: ${KEEPER_PUSH_FEED_ASSETS:-SOL,ETH}
+      KEEPER_MIN_SOL: ${KEEPER_MIN_SOL:-0.2}
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+      ALERT_WEBHOOK_FORMAT: ${ALERT_WEBHOOK_FORMAT:-auto}
+      ALERT_TELEGRAM_BOT_TOKEN: ${ALERT_TELEGRAM_BOT_TOKEN:-}
+      ALERT_TELEGRAM_CHAT_ID: ${ALERT_TELEGRAM_CHAT_ID:-}
     volumes:
       - ./.keys/keeper.json:/run/secrets/keeper.json:ro
     expose: ["9101"]
@@ -154,8 +159,60 @@ services:
       - ./infra/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddydata:/data
 
+  # ---- optional monitoring: docker compose --profile observability up -d ----
+  # Prometheus scrapes the services' /metrics, Alertmanager sends the alert rules to ALERT_WEBHOOK_URL (Discord),
+  # Grafana shows the "Groundgraph overview" dashboard. All three listen on 127.0.0.1 only. About 300 MB of RAM.
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    profiles: [observability]
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "/etc/prometheus/prometheus-entrypoint.sh"]
+    environment:
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
+    volumes:
+      - ./infra/observability:/etc/prometheus:ro
+      - prometheusdata:/prometheus
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    profiles: [observability]
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "/etc/alertmanager/alertmanager-entrypoint.sh"]
+    environment:
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+    volumes:
+      - ./infra/observability:/etc/alertmanager:ro
+      - alertmanagerdata:/alertmanager
+    ports:
+      - "127.0.0.1:${ALERTMANAGER_PORT:-9093}:9093"
+
+  grafana:
+    image: grafana/grafana-oss:12.1.1
+    profiles: [observability]
+    restart: unless-stopped
+    depends_on:
+      prometheus: { condition: service_started }
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/groundgraph.json
+    volumes:
+      - ./infra/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafanadata:/var/lib/grafana
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3001}:3000"
+
 volumes:
   pgdata:
   redisdata:
   scorerdata:
   caddydata:
+  prometheusdata:
+  alertmanagerdata:
+  grafanadata:
