@@ -123,6 +123,17 @@ services:
       DEMO_MODE: ${DEMO_MODE:-false}
       HELIUS_API_KEY: ${HELIUS_API_KEY:-}
       PYTH_API_KEY: ${PYTH_API_KEY:-}
+      # Helius credit budget and loop cadence (services/scorer/README.md, Configuration). The defaults match the code;
+      # an empty value would not parse, so each one is passed with its default.
+      HELIUS_MONTHLY_CREDITS: ${HELIUS_MONTHLY_CREDITS:-800000}
+      HELIUS_MAX_CREDITS_PER_RUN: ${HELIUS_MAX_CREDITS_PER_RUN:-60000}
+      HELIUS_MAX_REQUESTS_PER_RUN: ${HELIUS_MAX_REQUESTS_PER_RUN:-3000}
+      HELIUS_BACKFILL_DAYS: ${HELIUS_BACKFILL_DAYS:-120}
+      HELIUS_UNIVERSE_SIZE: ${HELIUS_UNIVERSE_SIZE:-120}
+      HELIUS_WALLET_PAGES: ${HELIUS_WALLET_PAGES:-5}
+      HELIUS_REFRESH_HOURS: ${HELIUS_REFRESH_HOURS:-48}
+      PRICE_SOURCE: ${PRICE_SOURCE:-public}
+      FULL_RUN_INTERVAL_S: ${FULL_RUN_INTERVAL_S:-3600}
       MODEL_CARD_PATH: /data/MODEL_CARD.md
     volumes:
       - scorerdata:/data
