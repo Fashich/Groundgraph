@@ -26,9 +26,9 @@ No schema changes are needed. The model card of the last synthetic run is in `MO
   Transactions response has every field the parser reads, 30 of 53 recent JUP swaps became trades of allow-listed
   assets (the rest were other tokens or dust), and JSON-RPC answered. A full backfill on live data has not run yet.
   Fixtures in `tests/fixtures_helius/` follow the public response formats; they are not recordings.
-* Price history comes from **public exchange candles** (Coinbase, then Binance, then OKX; no key). The Pyth Benchmarks
+* Price history comes from **public exchange candles** (Binance, then Coinbase, then OKX; no key; a provider that is unreachable from the network is skipped after one try). The Pyth Benchmarks
   TradingView shim the first version used was retired by Pyth on 26 Aug 2026 and its successor needs a paid key.
-  Coinbase was checked live; Binance and OKX only with mocked responses so far.
+  Coinbase was checked live from the build environment; from the owner's network Binance answers while Coinbase and OKX time out.
 * `infra/docker/Dockerfile.scorer` has been written but **not built** in this environment.
 * All numbers in `MODEL_CARD.md` come from DEMO SYNTHETIC data. They show that the code works, not that it finds
   smart money on Solana mainnet.
@@ -114,7 +114,7 @@ next tick with a fresh connection.
 | `HELIUS_MAX_CREDITS_PER_RUN` | 60000 | Share of that budget one hourly run may use, so a single run cannot drain the month |
 | `HELIUS_UNIVERSE_SIZE`, `HELIUS_WALLET_PAGES` | 120, 5 | Wallets tracked, and pages (100 transactions each) fetched per wallet during the backfill |
 | `HELIUS_REFRESH_HOURS` | 48 | How often each finished wallet gets one page of its newest transactions (120 wallets every 48 h is about 180,000 credits a month) |
-| `PRICE_SOURCE` | `public` | Price history: `public` (Coinbase, Binance, OKX candles, no key) or `pyth` (`PYTH_BENCHMARKS_URL` with `PYTH_API_KEY`, only for a key that can still read a TradingView UDF history endpoint) |
+| `PRICE_SOURCE` | `public` | Price history: `public` (Binance, Coinbase, OKX candles, no key) or `pyth` (`PYTH_BENCHMARKS_URL` with `PYTH_API_KEY`, only for a key that can still read a TradingView UDF history endpoint) |
 | `RADAR_INTERVAL_S`, `FULL_RUN_INTERVAL_S`, `RETRAIN_INTERVAL_S`, `TRACK_RECORD_INTERVAL_S` | 60, 3600, 604800, 86400 | Loop cadence |
 | `SCORER_SEED` | 20261012 | Seed for the model and the synthetic world |
 | `MODEL_CARD_PATH` | `services/scorer/MODEL_CARD.md` | Where the card is written (the Docker image uses `/data/MODEL_CARD.md`) |

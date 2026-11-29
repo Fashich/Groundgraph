@@ -277,7 +277,7 @@ class HeliusSource:
             key = env.get("PYTH_API_KEY", "")
             pyth = PythBenchmarks(settings.pyth_benchmarks_url, JsonClient(limiter=RateLimiter(5.0), secrets=[key, settings.helius_api_key]), api_key=key)
         else:  # default: free public exchange candles (the Pyth Benchmarks shim was retired on 26 August 2026)
-            pyth = PublicCandles(JsonClient(limiter=RateLimiter(3.0)))
+            pyth = PublicCandles(JsonClient(limiter=RateLimiter(3.0), max_retries=1, timeout=10.0))
         return cls(
             client, pyth, params, backfill_days=settings.helius_backfill_days,
             universe_size=int(env.get("HELIUS_UNIVERSE_SIZE", "120")),

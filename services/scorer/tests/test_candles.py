@@ -81,9 +81,10 @@ def test_fallback_order_and_jup_never_asks_coinbase():
     c = client()
     c.fetch("SOL", T0, T0 + DAY)
     c.fetch("JUP", T0, T0 + DAY)
-    assert c.served_by == {"SOL": {"coinbase"}, "JUP": {"okx"}}  # binance is blocked: JUP falls through to OKX
+    assert c.served_by == {"SOL": {"coinbase"}, "JUP": {"okx"}}  # Binance refuses the region: next provider
     assert not any("/products/JUP-USD/" in call.request.url for call in responses.calls)
-    assert PROVIDERS["JUP"] == ("binance", "okx")
+    assert PROVIDERS["JUP"] == ("binance", "okx") and all(p[0] == "binance" for p in PROVIDERS.values())
+    assert c.down.keys() == {"binance"}
 
 
 @responses.activate
@@ -93,7 +94,7 @@ def test_load_series_spans_several_days_on_the_shared_5_minute_grid():
     series = c.load_series(["SOL", "JUP"], T0, T0 + 3 * DAY)
     sol = series["SOL"]
     assert sol.t0 == T0 and sol.step == STEP and abs(float(sol.at(T0 + 2 * DAY)) - price(T0 + 2 * DAY)) < 1e-9
-    assert c.served_by == {"SOL": {"coinbase"}, "JUP": {"binance"}}
+    assert c.served_by == {"SOL": {"binance"}, "JUP": {"binance"}}  # Binance first: it lists all six assets
 
 
 @responses.activate
@@ -101,3 +102,18 @@ def test_no_provider_answering_is_a_clear_error():
     mock(coinbase=False, binance=False, okx=False)
     with pytest.raises(PythError, match="not enough price history for SOL"):
         client().load_series(["SOL"], T0, T0 + DAY)
+
+
+@responses.activate
+def test_an_unreachable_provider_is_tried_once_then_skipped_for_the_rest_of_the_run():
+    """The owner's ISP: Binance answers, Coinbase and OKX time out. Here Binance is the one that times out."""
+    import requests
+
+    responses.add(responses.GET, re.compile(r"https://data-api\.binance\.vision/.*"), body=requests.ConnectionError("timed out"))
+    responses.add_callback(responses.GET, re.compile(r"https://api\.exchange\.coinbase\.com/products/.*"), callback=coinbase_cb)
+    c = PublicCandles(JsonClient(sleep=lambda s: None, max_retries=1))
+    series = c.load_series(["SOL"], T0, T0 + 5 * DAY)
+    assert series["SOL"].px.size > 1000 and c.served_by == {"SOL": {"coinbase"}}
+    binance_calls = [x for x in responses.calls if "binance" in x.request.url]
+    assert len(binance_calls) == 2  # one request plus one retry on the first day, then never again for days 2..5
+    assert "binance" in c.down

@@ -4,8 +4,11 @@ Replaces the Pyth Benchmarks TradingView shim, which Pyth retired on 26 August 2
 History API, needs a paid key). The series only value swaps in USD and build the virtual markets the model trains
 on, so a large spot venue's 5 minute closes are as good as an oracle here. USDT pairs are treated as USD.
 
-Each asset has an ordered list of providers; the first one that returns bars for a day serves that day. Coinbase's
-JUP-USD is a different, long dead token, so JUP never asks Coinbase.
+Each asset has an ordered list of providers; the first one that returns bars for a day serves that day. Binance comes
+first because it lists all six assets; Coinbase's JUP-USD is a different, long dead token, so JUP never asks Coinbase.
+Exchanges are blocked or unreachable from some networks (from one owner's ISP Coinbase and OKX time out), so a
+provider that fails at the network level, or refuses the region, is tried once and then skipped for the rest of the
+run instead of costing a timeout per day of history.
 """
 
 from __future__ import annotations
@@ -23,13 +26,15 @@ log = logging.getLogger("scorer.candles")
 STEP = 300  # 5 minute bars
 
 PROVIDERS: dict[str, tuple[str, ...]] = {
-    "SOL": ("coinbase", "binance", "okx"),
-    "BTC": ("coinbase", "binance", "okx"),
-    "ETH": ("coinbase", "binance", "okx"),
-    "WIF": ("coinbase", "binance", "okx"),
-    "BONK": ("coinbase", "binance", "okx"),
+    "SOL": ("binance", "coinbase", "okx"),
+    "BTC": ("binance", "coinbase", "okx"),
+    "ETH": ("binance", "coinbase", "okx"),
+    "WIF": ("binance", "coinbase", "okx"),
+    "BONK": ("binance", "coinbase", "okx"),
     "JUP": ("binance", "okx"),
 }
+# HTTP statuses that mean "not from here" rather than "try again later"
+BLOCKED_STATUS = {401, 403, 451}
 
 COINBASE = "https://api.exchange.coinbase.com"
 BINANCE = "https://data-api.binance.vision"
@@ -57,9 +62,11 @@ class PublicCandles:
     load_series = PythBenchmarks.load_series  # per-day fetching, closed-day caching and resampling are shared
 
     def __init__(self, client: JsonClient | None = None, providers: dict[str, tuple[str, ...]] | None = None):
-        self.client = client or JsonClient()
+        # one retry and a short timeout: a provider that does not answer is skipped, not waited for
+        self.client = client or JsonClient(max_retries=1, timeout=10.0)
         self.providers = providers or PROVIDERS
         self.served_by: dict[str, set[str]] = {}
+        self.down: dict[str, str] = {}  # provider -> why it is skipped for the rest of this run
 
     # ---- providers: (bar start times in seconds, close prices) for [t_from, t_to)
     def coinbase(self, asset: str, t_from: float, t_to: float) -> tuple[np.ndarray, np.ndarray]:
@@ -123,10 +130,15 @@ class PublicCandles:
     def fetch(self, asset: str, t_from: float, t_to: float) -> tuple[np.ndarray, np.ndarray]:
         errors = []
         for name in self.providers.get(asset, ()):
+            if name in self.down:
+                continue
             try:
                 ts, px = getattr(self, name)(asset, t_from, t_to)
             except HttpError as e:
                 errors.append(f"{name}: {e}")
+                if e.status is None or e.status in BLOCKED_STATUS:
+                    self.down[name] = str(e)[:120]
+                    log.warning("price provider %s is unreachable from here, skipping it for this run: %s", name, e)
                 continue
             if ts.size:
                 self.served_by.setdefault(asset, set()).add(name)
