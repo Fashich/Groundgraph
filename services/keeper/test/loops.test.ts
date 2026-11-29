@@ -1,5 +1,5 @@
 import type { MarketRow } from '@groundgraph/db';
-import { assetBySymbol, fairValueClose, listAssetFeeds, RK, SECONDS_PER_YEAR, type OraclePriceService, type OracleSnapshot, type PriceReading } from '@groundgraph/svc-core';
+import { assetBySymbol, fairValueClose, listAssetFeeds, resetProviderSkips, RK, SECONDS_PER_YEAR, type OraclePriceService, type OracleSnapshot, type PriceReading } from '@groundgraph/svc-core';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { fairValueFor, FairValueLoop } from '../src/fairvalue';
 import { housekeeping } from '../src/housekeeping';
@@ -10,6 +10,7 @@ let h: Harness;
 beforeEach(async () => {
   if (h) await h.stop();
   h = await makeHarness();
+  resetProviderSkips(); // providers marked unreachable by one test must not be skipped in the next
 });
 afterAll(async () => {
   if (h) await h.stop();
@@ -260,9 +261,18 @@ describe('FairValueLoop', () => {
     const day = 86_400;
     const today = nowMs / 1000 - ((nowMs / 1000) % day);
     const candles = Array.from({ length: 32 }, (_, i) => [today - (i + 1) * day, 0, 0, 0, 100 + (i % 5), 1]);
-    const fetchImpl = (async () => new Response(JSON.stringify(candles))) as typeof fetch;
+    const klines = candles.map((c) => [c[0]! * 1000, '0', '0', '0', String(c[4]), '1']);
+    const asked: string[] = [];
+    const fetchImpl = (async (url: string) => {
+      asked.push(String(url));
+      // JUP must come from Binance: Coinbase's JUP-USD is a different, dead token and is never asked
+      if (String(url).includes('binance') && String(url).includes('JUPUSDT')) return new Response(JSON.stringify(klines));
+      if (String(url).includes('coinbase')) return new Response(JSON.stringify(candles));
+      return new Response('x', { status: 500 });
+    }) as typeof fetch;
     const n = await loop(new Map(), fetchImpl).refreshAllVols();
     expect(n).toBe(4); // SOL, BTC, ETH + JUP
+    expect(asked.some((u) => u.includes('/products/JUP-USD/'))).toBe(false);
     const keys = await h.redis.keys('vol:*');
     expect(keys).toHaveLength(4);
   });

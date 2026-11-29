@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { closeProviders, computeVol, fetchDailyCloses, realizedVolAnnual } from '../src/vol';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { closeProviders, computeVol, fetchDailyCloses, PROVIDER_ORDER, realizedVolAnnual, resetProviderSkips } from '../src/vol';
 
 describe('realizedVolAnnual', () => {
   it('matches a hand computed example', () => {
@@ -20,6 +20,7 @@ describe('realizedVolAnnual', () => {
 });
 
 describe('fetchDailyCloses', () => {
+  beforeEach(() => resetProviderSkips());
   const day = 86_400;
   const nowSec = 1_800_000_000 + 3600;
   const today = nowSec - (nowSec % day);
@@ -37,20 +38,54 @@ describe('fetchDailyCloses', () => {
     const f = (async (url: string) => {
       const host = new URL(url).host;
       order.push(host);
-      if (host.includes('coinbase')) return new Response('x', { status: 429 });
-      if (host.includes('kraken')) return new Response(JSON.stringify({ error: [], result: { XSOLUSD: [[today - day, '1', '1', '1', '150', '1', '1', 1]], last: 1 } }));
-      if (host.includes('binance')) return new Response(JSON.stringify(Array.from({ length: 33 }, (_, i) => [(today - (33 - i) * day) * 1000, '1', '1', '1', String(120 + i)])));
+      if (host.includes('binance')) return new Response('x', { status: 429 });
+      if (host.includes('coinbase')) return new Response(JSON.stringify([[today - day, 0, 0, 0, 150, 1]])); // too few closes
+      if (host.includes('kraken')) return new Response(JSON.stringify({ error: [], result: { XSOLUSD: Array.from({ length: 33 }, (_, i) => [today - (33 - i) * day, '1', '1', '1', String(120 + i), '1', '1', 1]), last: 1 } }));
       return new Response('x', { status: 500 });
     }) as typeof fetch;
     const r = await fetchDailyCloses('SOL', 'ab', { fetchImpl: f, nowSec });
-    expect(r.source).toBe('binance');
-    expect(order).toEqual(['api.exchange.coinbase.com', 'api.kraken.com', 'data-api.binance.vision']);
+    expect(PROVIDER_ORDER[0]).toBe('binance');
+    expect(r.source).toBe('kraken');
+    expect(order).toEqual(['data-api.binance.vision', 'api.exchange.coinbase.com', 'api.kraken.com']);
     expect(r.closes.length).toBeGreaterThanOrEqual(20);
+  });
+
+  it('never asks Coinbase for JUP (its JUP-USD is a different, dead token) and rejects stale closes', async () => {
+    const asked: string[] = [];
+    const dead = Array.from({ length: 40 }, (_, i) => [today - (400 + i) * day, 0, 0, 0, 0.002, 1]); // last candle a year ago
+    const f = (async (url: string) => {
+      asked.push(new URL(url).host);
+      if (url.includes('coinbase')) return new Response(JSON.stringify(dead));
+      if (url.includes('kraken')) return new Response(JSON.stringify({ error: [], result: { XSOLUSD: dead.map((d) => [d[0], '1', '1', '1', '0.002', '1', '1', 1]), last: 1 } }));
+      return new Response('x', { status: 500 });
+    }) as typeof fetch;
+    await expect(fetchDailyCloses('JUP', 'ab', { fetchImpl: f, nowSec })).rejects.toThrow(/kraken: only 0 closes/);
+    expect(asked).not.toContain('api.exchange.coinbase.com');
+    // the same year-old series served for SOL is not accepted as recent either
+    await expect(fetchDailyCloses('SOL', 'ab', { fetchImpl: f, nowSec })).rejects.toThrow(/coinbase: only 0 closes/);
+  });
+
+  it('skips an unreachable provider for later assets instead of waiting for its timeout again', async () => {
+    const asked: string[] = [];
+    const binanceRows = Array.from({ length: 33 }, (_, i) => [(today - (33 - i) * day) * 1000, '1', '1', '1', String(120 + i)]);
+    const f = (async (url: string) => {
+      const host = new URL(url).host;
+      asked.push(host);
+      if (host.includes('binance')) throw Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' });
+      if (host.includes('coinbase')) return new Response(JSON.stringify(coinbase));
+      return new Response('x', { status: 500 });
+    }) as typeof fetch;
+    expect((await fetchDailyCloses('SOL', 'ab', { fetchImpl: f, nowSec })).source).toBe('coinbase');
+    expect((await fetchDailyCloses('ETH', 'cd', { fetchImpl: f, nowSec: nowSec + 60 })).source).toBe('coinbase');
+    expect(asked.filter((h) => h.includes('binance'))).toHaveLength(1);
+    // after the skip window the provider is tried again
+    const back = (async (url: string) => (url.includes('binance') ? new Response(JSON.stringify(binanceRows)) : new Response('x', { status: 500 }))) as typeof fetch;
+    expect((await fetchDailyCloses('SOL', 'ab', { fetchImpl: back, nowSec: nowSec + 31 * 60 })).source).toBe('binance');
   });
 
   it('reports every provider failure when none works', async () => {
     const f = (async () => new Response('x', { status: 500 })) as typeof fetch;
-    await expect(fetchDailyCloses('SOL', 'ab', { fetchImpl: f, nowSec })).rejects.toThrow(/coinbase.*kraken.*binance.*coingecko/s);
+    await expect(fetchDailyCloses('SOL', 'ab', { fetchImpl: f, nowSec })).rejects.toThrow(/binance.*coinbase.*kraken.*coingecko/s);
   });
 
   it('computeVol returns a snapshot', async () => {
