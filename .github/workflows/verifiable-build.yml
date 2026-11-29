@@ -3,15 +3,17 @@
 # this repository. The job compares the result with the program deployed on devnet and reports it in the run summary.
 # The current devnet binary was built with a plain `cargo build-sbf` before this existed, so a mismatch is expected
 # until the next upgrade is deployed from this build (VERIFIABLE=1 scripts/deploy-devnet.sh, docs/VERSIONS.md).
+# The same binary then runs the LiteSVM integration suite (tests/), including the model-checked trade sequences and
+# the adversarial fuzzer, so the program is tested exactly as it would be deployed.
 name: verifiable-build
 
 on:
   workflow_dispatch:
   pull_request:
-    paths: ['programs/**', 'Cargo.toml', 'Cargo.lock', '.github/workflows/verifiable-build.yml']
+    paths: ['programs/**', 'tests/**', 'Cargo.toml', 'Cargo.lock', '.github/workflows/verifiable-build.yml']
   push:
     branches: [main]
-    paths: ['programs/**', 'Cargo.toml', 'Cargo.lock', '.github/workflows/verifiable-build.yml']
+    paths: ['programs/**', 'tests/**', 'Cargo.toml', 'Cargo.lock', '.github/workflows/verifiable-build.yml']
 
 permissions:
   contents: read
@@ -22,7 +24,7 @@ env:
 
 jobs:
   build:
-    name: verifiable program build
+    name: verifiable program build and LiteSVM suite
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -55,6 +57,15 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
           echo "built=$built onchain=$onchain"
+      # litesvm 0.18 needs rustc >= 1.97.1 (docs/VERSIONS.md); the program itself was built inside the image above.
+      # That container runs as root and leaves target/ owned by root, so the host build uses its own target dir; the tests
+      # still load the binary from target/deploy/groundgraph.so, which stays readable.
+      - uses: dtolnay/rust-toolchain@1.99.0
+      - name: LiteSVM integration suite and adversarial fuzzer against this binary
+        run: cargo +1.99.0 test -p groundgraph-tests
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/host-target
+          FUZZ_CASES: 24
       - uses: actions/upload-artifact@v7
         with:
           name: groundgraph-verifiable-so

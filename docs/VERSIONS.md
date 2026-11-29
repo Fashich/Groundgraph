@@ -24,7 +24,26 @@ cargo build-sbf --manifest-path programs/groundgraph/Cargo.toml --sbf-out-dir ta
 cargo test -p groundgraph --lib                    # math unit + property tests, writes the parity vectors
 cargo +1.99.0 test -p groundgraph-tests            # LiteSVM integration suite (also `anchor test`)
 cargo +1.99.0 test -p groundgraph-tests --test cu -- --nocapture   # compute unit table
+FUZZ_CASES=2000 FUZZ_STATS=1 cargo +1.99.0 test -p groundgraph-tests --test adversarial -- --nocapture
+                                                   # long adversarial fuzz run (CI runs 24 cases), prints one line per attack
 ```
+
+### Fuzzing (Trident substitute)
+
+Trident 0.12.0, the Anchor fuzzer, depends on `solana-sdk` ^2.3 and `trident-svm` ^0.2 and does not build against Anchor
+1.2.1 on the Solana 3 crates this program uses. `tests/tests/adversarial.rs` covers the same ground with proptest on top of
+LiteSVM, against the real binary: random sequences of honest buys, clock jumps (with a Pyth price posted at settle time) and
+attacker transactions (buy, sell, merge, redeem, remove_liquidity, settle, void) on two markets. An attack either names a
+victim as the user without the victim's signature, or swaps one account of an otherwise valid instruction for another
+known account (another market's vault, mint or LP mint, the other price feed, a victim's token account, the config, a
+program, a random key). After every attack the oracle checks that no victim balance moved, that an instruction missing the
+victim's signature failed, and that every market is still solvent (`vault == N + fee_pool` and outcome supplies equal to
+`N` minus the reserves while open). `the_oracle_catches_funds_moved_without_the_owner` proves the oracle fires: it lets the
+victim cosign and expects the check to panic.
+
+Run on 29 Nov 2026 with 2000 cases (verifiable build `6701f5d5...`): 26 080 attacker transactions, all 5 798
+transactions without the victim's signature rejected, 102 account swaps accepted and none of them moved a token
+balance; no invariant failed.
 
 ### Verifiable build
 
@@ -51,6 +70,15 @@ solana-verify remote submit-job --program-id 5W8BS9j9ZFH7Uscjq2Sh7tU5SVmvf7Ay3fJ
 ```
 
 `devnet.json` records how each deployment was built (`build`: `cargo build-sbf` or `solana-verify build @ <commit>`).
+
+The verifiable build is 281 456 bytes, more than the 280 000 bytes reserved for ProgramData at the first deploy
+(`MAX_LEN` in `scripts/deploy-devnet.sh`, which stops on a bigger binary). Before that upgrade, grow the account (rent for
+the extra bytes, about 0.14 SOL for 20 000) and raise `MAX_LEN` to match:
+
+```
+solana program extend 5W8BS9j9ZFH7Uscjq2Sh7tU5SVmvf7Ay3fJMDjTnRPCC 20000 -u devnet -k .keys/deployer.json
+MAX_LEN=300000 VERIFIABLE=1 scripts/deploy-devnet.sh
+```
 
 ## TypeScript
 
