@@ -81,11 +81,14 @@ class PythBenchmarks:
     ) -> dict[str, PriceSeries]:
         """Regular 5 minute PriceSeries per asset on [t0, t_end]. Closed days are cached through cache_get/cache_put."""
         out: dict[str, PriceSeries] = {}
-        n_days = int(np.ceil((t_end - t0) / DAY))
+        # cache buckets are UTC days, whatever t0 is: two calls with different windows (the backfill and the dataset
+        # build, or two hourly runs) share every closed day instead of downloading the history again
+        day0 = float(np.floor(t0 / DAY) * DAY)
+        n_days = int(np.ceil((t_end - day0) / DAY))
         for a in assets:
             ts_parts, px_parts = [], []
             for d in range(n_days):
-                lo, hi = t0 + d * DAY, min(t0 + (d + 1) * DAY, t_end)
+                lo, hi = day0 + d * DAY, min(day0 + (d + 1) * DAY, t_end)
                 closed = lo + DAY <= t_end - DAY  # a complete day that ended at least a day ago never changes
                 key = f"scorer:prices:{a}:{int(lo)}"
                 doc = cache_get(key) if (cache_get and closed) else None
@@ -98,6 +101,8 @@ class PythBenchmarks:
                 px_parts.append(np.asarray(doc["c"], dtype=np.float64))
             ts = np.concatenate(ts_parts) if ts_parts else np.zeros(0)
             px = np.concatenate(px_parts) if px_parts else np.zeros(0)
+            keep = ts >= t0  # the first bucket starts at midnight, the series at t0
+            ts, px = ts[keep], px[keep]
             if ts.size < 100:
                 raise PythError(f"not enough price history for {a}: {ts.size} bars")
             grid_t0 = float(np.ceil(ts[0] / STEP) * STEP)
