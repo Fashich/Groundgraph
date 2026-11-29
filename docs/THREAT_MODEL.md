@@ -41,6 +41,7 @@ transactions, the admin (config and feed allowlist), the upgrade authority, and 
 | Pause | a `paused` flag blocks `create_market` and `buy` only; sell, merge, settle, void, redeem and remove_liquidity are never paused, so pausing cannot trap funds | `admin.rs`, `trade.rs` |
 | Initialization | `initialize_config` can only be signed by the program's upgrade authority (the program parses `ProgramData`), so nobody can front-run the deployer and become admin; the config is a singleton PDA | `admin.rs` |
 | Oracle | see section 4.5 | `settle.rs` |
+| Fuzzing | adversarial proptest runs on LiteSVM against the real binary: unsigned victims and swapped accounts never move victim funds or break solvency (Trident does not build on Anchor 1.2.1, docs/VERSIONS.md) | `tests/tests/adversarial.rs` |
 | Phase 2 features | Touch markets, add_liquidity and UserGuard are reserved and rejected with `NotEnabledInThisVersion` | `create_market.rs` |
 
 ## 4. Threats and decisions
