@@ -4,7 +4,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import { type ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { checkSiwsFields, isValidSolanaAddress, newNonce, NONCE_TTL_MS, SiwsError, tosStatement, verifyEd25519 } from '../auth/siws';
-import { assertNotGeoBlocked, requireSession, requireSign, startSession, cookieOptions, type SessionCtx } from '../auth/session';
+import { assertNotGeoBlocked, assertNotSanctioned, requireSession, requireSign, startSession, cookieOptions, type SessionCtx } from '../auth/session';
 import type { AppContext } from '../context';
 import { ApiHttpError, fail } from '../errors';
 import { NonceRespSchema, SessionRespSchema, VerifyReqSchema } from '../schemas';
@@ -29,6 +29,7 @@ export const authRoutes = (ctx: AppContext): FastifyPluginAsync => async (instan
   app.post('/auth/nonce', { config: authLimit, schema: { tags: ['auth'], body: z.object({ wallet: z.string() }), response: { 200: NonceRespSchema } } }, async (req) => {
     const { wallet } = req.body;
     if (!isValidSolanaAddress(wallet)) fail('bad_request', 'wallet must be a base58 Solana address');
+    await assertNotSanctioned(ctx, wallet);
     const now = ctx.now();
     const nonce = newNonce();
     const expiresAt = new Date(now.getTime() + NONCE_TTL_MS);
@@ -50,6 +51,7 @@ export const authRoutes = (ctx: AppContext): FastifyPluginAsync => async (instan
     const b = req.body;
     if (!b.tosAccepted) fail('tos_required', `Accept the Terms (version ${ctx.cfg.TOS_VERSION}) to sign in with a wallet`, { tosVersion: ctx.cfg.TOS_VERSION });
     if (!isValidSolanaAddress(b.wallet)) fail('bad_request', 'wallet must be a base58 Solana address');
+    await assertNotSanctioned(ctx, b.wallet);
     const now = ctx.now();
     let messageBytes: Buffer;
     let sigBytes: Buffer;
@@ -101,6 +103,7 @@ export const authRoutes = (ctx: AppContext): FastifyPluginAsync => async (instan
     if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(address) || !isValidSolanaAddress(address)) {
       fail('bad_request', 'Enter a valid Solana address (base58, 32 to 44 characters).', { reason: 'invalid_address' });
     }
+    await assertNotSanctioned(ctx, address);
     const s = await startSession(ctx, reply, { wallet: address, mode: 'view' });
     return sessionResp(ctx, s);
   });

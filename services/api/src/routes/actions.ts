@@ -3,7 +3,7 @@ import { PublicKey, TransactionInstruction } from '@solana/web3.js';
 import type { FastifyPluginAsync } from 'fastify';
 import { type ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
-import { assertNotGeoBlocked } from '../auth/session';
+import { assertNotGeoBlocked, assertNotSanctioned } from '../auth/session';
 import { isValidSolanaAddress } from '../auth/siws';
 import type { AppContext } from '../context';
 import { ApiHttpError, fail } from '../errors';
@@ -102,6 +102,7 @@ export const actionsRoutes = (ctx: AppContext): FastifyPluginAsync => async (ins
       const { account } = req.body;
       if (!isValidSolanaAddress(account)) return fail('bad_request', 'account must be a base58 Solana address');
       assertNotGeoBlocked(ctx, req);
+      await assertNotSanctioned(ctx, account);
       if (!(await hasAcceptedTos(ctx.db.sql, account, ctx.cfg.TOS_VERSION))) {
         throw new ApiHttpError(
           'tos_required',

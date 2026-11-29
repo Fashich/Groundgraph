@@ -23,6 +23,7 @@ import { createKeeperMetrics } from './metrics';
 import { OracleLoop } from './oracle';
 import { DryRunPoster, RpcPoster, type Poster } from './poster';
 import { runLoops, type Loop } from './run';
+import { refreshSanctions } from './sanctions';
 import { SettleLoop } from './settle';
 
 async function main(): Promise<void> {
@@ -152,6 +153,17 @@ async function main(): Promise<void> {
   const loops: Loop[] = [
     { name: 'oracle', everyMs: () => cfg.KEEPER_ORACLE_INTERVAL_MS, run: () => oracleLoop.tick(), immediate: true, timeoutMs: 20_000 },
     { name: 'fair-values', everyMs: () => cfg.KEEPER_FAIRVALUE_INTERVAL_SECS * 1000, run: () => fair.tick() },
+    ...(cfg.OFAC_SDN_URL
+      ? [
+          {
+            name: 'sanctions',
+            everyMs: () => cfg.OFAC_REFRESH_HOURS * 3600_000,
+            immediate: true,
+            timeoutMs: 300_000,
+            run: () => refreshSanctions({ sql: db.sql, log, metrics, url: cfg.OFAC_SDN_URL, timeoutMs: 240_000 }),
+          } satisfies Loop,
+        ]
+      : []),
     { name: 'volatility', everyMs: () => cfg.KEEPER_VOL_REFRESH_MINUTES * 60_000, run: () => fair.refreshAllVols(), immediate: true },
     ...(canSend
       ? [{ name: 'settle', everyMs: () => settle.nextDelayMs(cfg.KEEPER_SETTLE_INTERVAL_SECS * 1000), run: () => settle.runOnce() } satisfies Loop]

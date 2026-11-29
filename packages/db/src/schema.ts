@@ -1,5 +1,6 @@
 /**
- * Drizzle schema. Mirrors packages/db/migrations/*.sql 1:1 (0001_init.sql + 0002_services.sql + 0002_services_indexer.sql).
+ * Drizzle schema. Mirrors packages/db/migrations/*.sql 1:1 (0001_init.sql + 0002_services.sql + 0002_services_indexer.sql
+ * + 0003_sanctions.sql).
  * The SQL files are the source of truth; update this file whenever a migration changes a table.
  * numeric columns are strings in JS (never lose precision), timestamptz are Date.
  */
@@ -503,6 +504,16 @@ export const scoredPositions = pgTable(
   (t) => [primaryKey({ columns: [t.marketId, t.wallet, t.side] }), index('scored_positions_wallet_idx').on(t.wallet)],
 );
 
+/** 0003 */
+export const sanctionedAddresses = pgTable('sanctioned_addresses', {
+  address: text('address').primaryKey(),
+  list: text('list').notNull(),
+  entryUid: integer('entry_uid').notNull(),
+  idType: text('id_type').notNull(),
+  published: date('published', { mode: 'string' }).notNull(),
+  updatedAt: tstz('updated_at').notNull().default(sql`now()`),
+});
+
 /** Name of every table defined above, used by the schema mirror test. */
 export const TABLE_NAMES_FOR_TEST = [
   'markets',
@@ -533,4 +544,5 @@ export const TABLE_NAMES_FOR_TEST = [
   'user_activity',
   'indexer_state',
   'scored_positions',
+  'sanctioned_addresses',
 ] as const;

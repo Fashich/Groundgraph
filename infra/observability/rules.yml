@@ -49,3 +49,11 @@ groups:
         annotations:
           summary: 'keeper loop {{ $labels.loop }} has not completed an iteration for 10 minutes'
           description: 'Every loop has a deadline, so this means it fails each time. Check `docker compose logs keeper`.'
+
+      - alert: SanctionsListStale
+        expr: time() - max(gg_keeper_sanctions_refreshed_timestamp_seconds) > 7 * 86400
+        for: 1h
+        labels: { severity: warning }
+        annotations:
+          summary: 'the OFAC SDN list has not been refreshed for {{ $value | humanizeDuration }}'
+          description: 'Screening still uses the last stored list. The keeper downloads OFAC_SDN_URL every OFAC_REFRESH_HOURS; check `docker compose logs keeper` for the download error.'

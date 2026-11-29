@@ -24,7 +24,7 @@ pnpm --filter @groundgraph/api test          # 12 files + test/e2e.test.ts, real
 | Ops | `GET /health`, `GET /metrics`, `POST /webhooks/helius` (only when `HELIUS_WEBHOOK_SECRET` is set), `POST /faucet/usdc` (devnet and only when `FAUCET_KEYPAIR` is set) |
 | WebSocket | `/ws` (also `/api/ws`) |
 
-Errors use one envelope: `{ "error": { "code", "message", ... } }` with a stable `code` from `ApiErrorCode` in `packages/sdk/src/api-types.ts` (`bad_request`, `unauthorized`, `view_only`, `tos_required`, `break_active`, `daily_limit_exceeded`, `oracle_stale`, `market_closed`, `slippage_exceeded`, `below_min_trade`, `insufficient_liquidity`, `not_found`, `rate_limited`, `geo_blocked`, `faucet_unavailable`, `internal`). Contracts for all bodies are `packages/sdk/src/api-types.ts`; the API tests assert them.
+Errors use one envelope: `{ "error": { "code", "message", ... } }` with a stable `code` from `ApiErrorCode` in `packages/sdk/src/api-types.ts` (`bad_request`, `unauthorized`, `view_only`, `tos_required`, `break_active`, `daily_limit_exceeded`, `oracle_stale`, `market_closed`, `slippage_exceeded`, `below_min_trade`, `insufficient_liquidity`, `not_found`, `rate_limited`, `geo_blocked`, `sanctioned`, `faucet_unavailable`, `server_busy`, `internal`). Contracts for all bodies are `packages/sdk/src/api-types.ts`; the API tests assert them.
 
 ### WebSocket
 

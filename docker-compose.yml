@@ -104,6 +104,9 @@ services:
       ALERT_WEBHOOK_FORMAT: ${ALERT_WEBHOOK_FORMAT:-auto}
       ALERT_TELEGRAM_BOT_TOKEN: ${ALERT_TELEGRAM_BOT_TOKEN:-}
       ALERT_TELEGRAM_CHAT_ID: ${ALERT_TELEGRAM_CHAT_ID:-}
+      # unset: the official SDN.XML; set but empty: no refresh (note the single '-': an empty value is passed through)
+      OFAC_SDN_URL: ${OFAC_SDN_URL-https://sanctionslistservice.ofac.treas.gov/api/PublicationPreview/exports/SDN.XML}
+      OFAC_REFRESH_HOURS: ${OFAC_REFRESH_HOURS:-24}
     volumes:
       - ./.keys/keeper.json:/run/secrets/keeper.json:ro
     expose: ["9101"]

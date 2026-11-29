@@ -1,6 +1,6 @@
 import type {} from '@fastify/cookie';
 import { randomBytes } from 'node:crypto';
-import { createSession, getSession, hasAcceptedTos, type SessionRow } from '@groundgraph/db';
+import { createSession, getSession, hasAcceptedTos, isSanctioned, type SessionRow } from '@groundgraph/db';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { AppContext } from '../context';
 import { fail } from '../errors';
@@ -108,4 +108,11 @@ export function assertNotGeoBlocked(ctx: AppContext, req: FastifyRequest): void 
   if (c && ctx.cfg.blockedCountries.has(c)) {
     fail('geo_blocked', 'Groundgraph is not available in your region.', { country: c });
   }
+}
+
+export const SANCTIONED_MESSAGE = 'This address is on the OFAC sanctions list (SDN). Groundgraph cannot provide any service to it.';
+
+/** Refuse an address on the sanctions list (sanctioned_addresses). Covers sign-in, view sessions, transactions and Blinks. */
+export async function assertNotSanctioned(ctx: AppContext, address: string): Promise<void> {
+  if (await isSanctioned(ctx.db.sql, address)) fail('sanctioned', SANCTIONED_MESSAGE, { list: 'ofac-sdn' });
 }

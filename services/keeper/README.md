@@ -21,8 +21,9 @@ KEEPER_SEND_TRANSACTIONS=false node --import tsx src/index.ts
 |---|---|---|
 | oracle | `KEEPER_ORACLE_INTERVAL_MS` (2 s) | reads every allow-listed feed, writes `oracle:{feed}` (TTL 120 s) and publishes `gg:ch:oracle:{feed}` when the publish time or the stale flag changes; keeps a downsampled `oracle_status` history (15 s rows, immediate row on a stale flip); alerts when a feed with an open market is stale for 120 s |
 | fair values | `KEEPER_FAIRVALUE_INTERVAL_SECS` (60 s) | for every unsettled market: `fair_values` row and `fv:{market}` (TTL 300 s) from spot, 30-day realized volatility and time to settle (closed-form for close markets, reflection formula for touch markets) |
-| volatility | `KEEPER_VOL_REFRESH_MINUTES` (30) | SOL, BTC, ETH and every asset with an open market; `vol:{feed}` (TTL 2 h). Pyth Benchmarks with a key, Coinbase daily candles otherwise; a failure keeps the old value and backs off for 60 s |
+| volatility | `KEEPER_VOL_REFRESH_MINUTES` (30) | SOL, BTC, ETH and every asset with an open market; `vol:{feed}` (TTL 2 h). Pyth Benchmarks with a key, otherwise public daily candles (Binance, then Coinbase, Kraken, CoinGecko; JUP never from Coinbase); a failure keeps the old value and backs off for 60 s |
 | settle | `KEEPER_SETTLE_INTERVAL_SECS` (10 s, 2 s while a window is open) | see below |
+| sanctions | `OFAC_REFRESH_HOURS` (24) | downloads the official OFAC SDN list (`OFAC_SDN_URL`, about 30 MB), takes every digital currency identifier that is a Solana address and replaces the `ofac-sdn` rows of `sanctioned_addresses` (delisted addresses are removed). A failed or incomplete download (wrong `Record_Count`, no closing tag, not an SDN file) changes nothing; `SanctionsListStale` fires after a week without a good refresh |
 | housekeeping | `KEEPER_HOUSEKEEPING_INTERVAL_MINUTES` (60) | prunes old `oracle_status` and `fair_values` of resolved markets, checks the wallet balance against `KEEPER_MIN_SOL` |
 | heartbeat | 5 s | `hb:keeper` (read by the API `/health`) |
 

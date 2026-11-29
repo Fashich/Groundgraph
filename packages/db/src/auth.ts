@@ -51,8 +51,10 @@ export async function createSession(
 }
 
 export async function getSession(sql: Sql, id: string, now: Date): Promise<SessionRow | null> {
+  // a session of a wallet that has since been put on a sanctions list is treated as gone
   const rows = await sql<SessionRow[]>`SELECT id, wallet, mode, wallet_name, tos_version, created_at, expires_at
-    FROM sessions WHERE id = ${id} AND expires_at > ${now}`;
+    FROM sessions WHERE id = ${id} AND expires_at > ${now}
+      AND NOT EXISTS (SELECT 1 FROM sanctioned_addresses s WHERE s.address = sessions.wallet)`;
   return rows[0] ?? null;
 }
 

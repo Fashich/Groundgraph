@@ -153,7 +153,7 @@ jobs:
           up "Prometheus ready" http://127.0.0.1:9090/-/ready
           up "Alertmanager ready" http://127.0.0.1:9093/-/ready
           check "Grafana healthy" http://127.0.0.1:3001/api/health '.database == "ok"'
-          check "6 alert rules loaded" http://127.0.0.1:9090/api/v1/rules '[.data.groups[].rules[]] | length == 6'
+          check "7 alert rules loaded" http://127.0.0.1:9090/api/v1/rules '[.data.groups[].rules[]] | length == 7'
           check "3 scrape targets" http://127.0.0.1:9090/api/v1/targets '[.data.activeTargets[].labels.job] | sort == ["api","indexer","keeper"]'
           check "dashboard with 12 panels" http://127.0.0.1:3001/api/dashboards/uid/groundgraph-overview '.dashboard.panels | length == 12'
       - if: always()

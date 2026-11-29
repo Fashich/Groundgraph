@@ -1,4 +1,4 @@
-import { boolEnv, commonEnv, intEnv, optStr, parseEnv, optUrl } from '@groundgraph/svc-core';
+import { boolEnv, commonEnv, intEnv, OFAC_SDN_URL, optStr, parseEnv, optUrl } from '@groundgraph/svc-core';
 import { z } from 'zod';
 
 export const keeperEnvShape = {
@@ -45,6 +45,9 @@ export const keeperEnvShape = {
   ALERT_TELEGRAM_CHAT_ID: optStr(),
   /** The same alert key is sent at most once per this many seconds. */
   ALERT_DEDUPE_SECS: intEnv(900, 0, 86_400),
+  /** Official OFAC SDN list (SDN.XML). Downloaded every OFAC_REFRESH_HOURS into sanctioned_addresses; empty disables the refresh. */
+  OFAC_SDN_URL: z.preprocess((v) => (v === undefined ? OFAC_SDN_URL : v), z.union([z.literal(''), z.url()])),
+  OFAC_REFRESH_HOURS: intEnv(24, 1, 168),
   /** Set to false to run a read-only keeper (oracle, fair values) that never sends transactions. */
   KEEPER_SEND_TRANSACTIONS: boolEnv(true),
 };

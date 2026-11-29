@@ -399,6 +399,7 @@ export type ApiErrorCode =
   | 'not_found'
   | 'rate_limited'
   | 'geo_blocked'
+  | 'sanctioned' // the wallet is on the OFAC SDN list: no sign-in, view session, transaction or Blink
   | 'faucet_unavailable'
   | 'server_busy' // the database or the API did not answer in time; retry shortly
   | 'internal';
