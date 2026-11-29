@@ -4,6 +4,7 @@ This module is the reference for the TypeScript `radarProbability` in the SDK. T
 tests/radar_vectors.json are generated from `radar_raw` here and pin the exact numbers (see tests/test_radar.py).
 
     w_i   = sqrt(position_usd_i) * (0.4 + hit_rate_i) * (0.5 if sybil_i else 1)
+    (callers first merge each sybil cluster into one position: merge_sybil_clusters)
     s_y   = sum w_i[side=ABOVE] / sum w_i          hr = sum w_i * hit_rate_i / sum w_i
     sig   = (2 s_y - 1) * (2 hr - 1)
     logit(p_radar) = logit(p_market) + 1.4 * n / (n + 6) * sig
@@ -51,6 +52,31 @@ class RadarPos:
     side: int  # +1 ABOVE, -1 BELOW
     hit_rate: float  # 0..1
     sybil: bool = False
+    cluster: int | None = None  # sybil cluster id; merge_sybil_clusters turns each cluster into one vote
+
+
+def merge_sybil_clusters(positions: list[RadarPos]) -> list[RadarPos]:
+    """One vote per sybil cluster (ADR-010): the net positions of a cluster's members are summed, their hit rates
+    averaged by size, and the cluster enters radar_raw as a single sybil position. It therefore counts once in n, in
+    the ready gate and in the shrink n / (n + 6), and keeps the x0.5 cap; sqrt(position) makes extra members add less
+    and less. Without this an operator could outvote honest wallets by funding more clones, and three clones alone
+    made a market 'ready'. Positions without a cluster pass through unchanged and keep their order."""
+    out: list[RadarPos] = []
+    groups: dict[int, list[RadarPos]] = {}
+    for p in positions:
+        if p.cluster is None:
+            out.append(p)
+        else:
+            groups.setdefault(int(p.cluster), []).append(p)
+    for cid in sorted(groups):
+        ms = groups[cid]
+        net = sum(m.side * max(0.0, m.usd) for m in ms)
+        size = sum(max(0.0, m.usd) for m in ms)
+        if abs(net) < 1e-9 or size <= 0:
+            continue  # members hedge each other out: no vote
+        hit = sum(max(0.0, m.usd) * m.hit_rate for m in ms) / size
+        out.append(RadarPos(abs(net), 1 if net > 0 else -1, hit, True, cid))
+    return out
 
 
 def ci_points(p: float, n: int, params: Params | None = None) -> int:

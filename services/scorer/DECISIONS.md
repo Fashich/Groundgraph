@@ -107,8 +107,16 @@ Each entry: what was decided, why, and what it costs. Numbers quoted here come f
   cluster. `sybil_cluster_id = crc32(funder) & 0x7fffffff`. Members keep their score, but the radar weighs them x0.5.
 * Why: several wallets funded by one source that copy one leader are one opinion, not several. A cap is gentler than
   dropping them.
+* One vote per cluster (manipulation tests, `tests/test_sybil_robustness.py`): the radar first merges a cluster's
+  members into one position (`merge_sybil_clusters`: signed sizes summed, hit rates averaged by size) that counts once
+  in `n`, in the ready gate and in the shrink, then applies the x0.5. Weighting each clone separately let an operator
+  outvote honest wallets by funding more clones: with four honest wallets leaning BELOW (-5.6 cents), ten detected
+  clones flipped the radar to +1.9 ABOVE, and three clones alone made a market "ready" with the x0.5 cancelling out.
+  Merged, the ten clones only soften the lean to -2.9, a clone-only market stays "building", and splitting capital over
+  clones never beats holding it in one wallet. The live radar and the track record backtest use the same merge, so
+  the calibrator learns the served formula. The SDK `radarProbability` is unchanged: callers merge before it.
 * Cost: purely graph based. A sybil operator who funds through a chain longer than 2 hops, or through an exchange hub,
-  is not caught. The model card lists this.
+  is not caught (pinned by a test as a known gap). The model card lists this.
 
 ## ADR-011: Louvain with a seed, names from behaviour prototypes, stable ids
 

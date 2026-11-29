@@ -18,7 +18,14 @@ from .clusters import sybil_assignments
 from .config import DAY, HOUR, Params
 from .dataset import Dataset, market_price, usd_by_position_asof
 from .model import Snapshot, build_snapshot
-from .radar import Calibrator, RadarPos, fit_isotonic, js_round, radar_raw
+from .radar import (
+    Calibrator,
+    RadarPos,
+    fit_isotonic,
+    js_round,
+    merge_sybil_clusters,
+    radar_raw,
+)
 from .training import ModelBundle, Scored, score_snapshot
 
 LEAD_BUCKETS = [0, 15, 30, 45, 60, 90, 120, 180, 240]
@@ -29,7 +36,7 @@ class DayState:
     snap: Snapshot
     scored: Scored
     smart_by_node: dict  # node index -> position in wallets array (only flagged)
-    sybil_nodes: set
+    sybil_nodes: dict  # node index -> sybil cluster id (flagged wallets in a cluster only)
 
 
 class SnapshotCache:
@@ -49,7 +56,7 @@ class SnapshotCache:
         sc = score_snapshot(self.bundle, snap, self.params)
         smart_by_node = {int(self.ds.wallet_ids()[i]): i for i in np.nonzero(sc.smart)[0].tolist()}
         syb = sybil_assignments(self.ds, snap.ft, sc.smart, self.params)
-        sybil_nodes = {int(snap.ft.wallets[i]) for i in syb}
+        sybil_nodes = {int(snap.ft.wallets[i]): cid for i, cid in syb.items()}
         st = DayState(snap, sc, smart_by_node, sybil_nodes)
         self._day[cutoff] = st
         return st
@@ -104,6 +111,19 @@ def format_question(asset: str, strike: float, settle_ts: float) -> str:
     return f"{asset} above or below {s} at the {d.strftime('%b')} {d.day} close?"
 
 
+def backtest_positions(net: dict, smart_by_node: dict, hit_rate: np.ndarray, sybil_nodes: dict) -> list[RadarPos]:
+    """Radar positions of the flagged wallets among {wallet node: signed net usd}, each sybil cluster merged into one
+    vote exactly like the live radar (pipeline.compute_radar_rows), so the calibrator learns the formula that is served."""
+    rp: list[RadarPos] = []
+    for w, v in sorted(net.items()):
+        i = smart_by_node.get(w)
+        if i is None or abs(v) < 1e-9:
+            continue
+        cid = sybil_nodes.get(w)
+        rp.append(RadarPos(abs(v), 1 if v > 0 else -1, float(hit_rate[i]), cid is not None, cid))
+    return merge_sybil_clusters(rp)
+
+
 def raw_radar_at_t24(ds: Dataset, cache: SnapshotCache, mi: int, params: Params) -> dict | None:
     """Raw radar for virtual market index mi using only information available 24h before it settled."""
     m = ds.markets[mi]
@@ -119,12 +139,7 @@ def raw_radar_at_t24(ds: Dataset, cache: SnapshotCache, mi: int, params: Params)
     net: dict[int, float] = {}
     for k in sel.tolist():
         net[int(pos.wallet[k])] = net.get(int(pos.wallet[k]), 0.0) + float(pos.side[k]) * float(usd[k])
-    rp: list[RadarPos] = []
-    for w, v in sorted(net.items()):
-        i = day.smart_by_node.get(w)
-        if i is None or abs(v) < 1e-9:
-            continue
-        rp.append(RadarPos(abs(v), 1 if v > 0 else -1, float(day.snap.ft.hit_rate[i]), w in day.sybil_nodes))
+    rp = backtest_positions(net, day.smart_by_node, day.snap.ft.hit_rate, day.sybil_nodes)
     raw = radar_raw(p_mkt, rp, n_scored_trades=int(sel.size), params=params)
     raw["market_idx"] = mi
     raw["t24"] = t24

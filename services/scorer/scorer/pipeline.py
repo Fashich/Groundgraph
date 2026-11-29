@@ -20,7 +20,7 @@ from .features import compute_bridged
 from .head import ROW_LABELS, reasons_for
 from .layout import layout_wallets
 from .model import HEAD_KEYS, build_snapshot
-from .radar import Calibrator, RadarPos, finalize, identity_calibrator, radar_raw
+from .radar import Calibrator, RadarPos, finalize, identity_calibrator, merge_sybil_clusters, radar_raw
 from .timeutil import floor_to, iso
 from .track_record import SnapshotCache, TrackRecordResult, run_backtest
 from .training import ModelBundle, TrainResult, cold_start_bundle, score_snapshot, train_model
@@ -154,9 +154,12 @@ def compute_radar_rows(
         net: dict[str, list] = {}
         for r in scored_rows:
             if r["smart"] and r["hit_rate"] is not None:
-                e = net.setdefault(r["wallet"], [0.0, float(r["hit_rate"]), r["sybil_cluster_id"] is not None])
+                e = net.setdefault(r["wallet"], [0.0, float(r["hit_rate"]), r["sybil_cluster_id"]])
                 e[0] += (1.0 if r["side"] == "above" else -1.0) * float(r["usdc"]) / 1e6
-        rp = [RadarPos(abs(v[0]), 1 if v[0] > 0 else -1, v[1], v[2]) for w, v in sorted(net.items()) if abs(v[0]) > 1e-9]
+        rp = merge_sybil_clusters([
+            RadarPos(abs(v[0]), 1 if v[0] > 0 else -1, v[1], v[2] is not None, None if v[2] is None else int(v[2]))
+            for w, v in sorted(net.items()) if abs(v[0]) > 1e-9
+        ])
         raw = radar_raw(m.p_market, rp, n_scored_trades=len(scored_rows), params=params)
         res = finalize(raw, calibrator, params)
         ready = res["state"] == "ready"
