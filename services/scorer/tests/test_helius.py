@@ -501,7 +501,7 @@ def test_probe_reports_fields_parsing_and_rpc_without_writing():
     assert rep["enhanced"]["missing_fields"] == {"tokenTransfers": 100, "nativeTransfers": 100}
     assert rep["parsed"]["swaps_to_trades"] == 0
     assert rep["rpc"]["ok"] and rep["rpc"]["getBalance_lamports"] == 25_000_000_000
-    assert rep["pyth"]["ok"]
+    assert rep["prices"]["ok"]
 
 
 @responses.activate

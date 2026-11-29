@@ -28,6 +28,7 @@ from ..config import ASSETS, DAY, DS_HELIUS, USDC_MINT, USDT_MINT, WSOL_MINT, Pa
 from ..dataset import Dataset, DatasetBuilder
 from ..prices import PriceSeries
 from .http import HttpError, JsonClient, RateLimiter
+from .candles import PublicCandles
 from .pyth import PythBenchmarks
 
 log = logging.getLogger("scorer.helius")
@@ -256,7 +257,7 @@ class HeliusSource:
     name = "helius"
     label = DS_HELIUS
 
-    def __init__(self, client: HeliusClient, pyth: PythBenchmarks, params: Params, backfill_days: int = 120, universe_size: int = 120,
+    def __init__(self, client: HeliusClient, pyth: PythBenchmarks | PublicCandles, params: Params, backfill_days: int = 120, universe_size: int = 120,
                  holders_per_mint: int = 10, seed_pages: int = 2, wallet_pages: int = 5, monthly_credits: int | None = None,
                  run_credits: int | None = None, refresh_hours: float = 48.0):
         self.client, self.pyth, self.params = client, pyth, params
@@ -272,8 +273,11 @@ class HeliusSource:
         env = os.environ
         budget = int(env.get("HELIUS_MAX_REQUESTS_PER_RUN", "3000"))
         client = HeliusClient.from_settings(settings, budget=budget)
-        key = env.get("PYTH_API_KEY", "")
-        pyth = PythBenchmarks(settings.pyth_benchmarks_url, JsonClient(limiter=RateLimiter(5.0), secrets=[key, settings.helius_api_key]), api_key=key)
+        if env.get("PRICE_SOURCE", "public").lower() == "pyth":  # a Pyth Pro key with access to a TradingView UDF history endpoint
+            key = env.get("PYTH_API_KEY", "")
+            pyth = PythBenchmarks(settings.pyth_benchmarks_url, JsonClient(limiter=RateLimiter(5.0), secrets=[key, settings.helius_api_key]), api_key=key)
+        else:  # default: free public exchange candles (the Pyth Benchmarks shim was retired on 26 August 2026)
+            pyth = PublicCandles(JsonClient(limiter=RateLimiter(3.0)))
         return cls(
             client, pyth, params, backfill_days=settings.helius_backfill_days,
             universe_size=int(env.get("HELIUS_UNIVERSE_SIZE", "120")),
@@ -566,7 +570,7 @@ PROBE_FIELDS = ("signature", "timestamp", "type", "feePayer", "tokenTransfers", 
 
 def probe(source: HeliusSource, now: float, asset: str = "JUP") -> dict:
     """First contact with the live services, cheaply: one Enhanced Transactions page of recent swaps of one asset
-    (100 credits), one getBalance (1 credit) and one Pyth Benchmarks series. Writes nothing.
+    (100 credits), one getBalance (1 credit) and two days of price history per asset. Writes nothing.
 
     Reports whether the live response has the fields the parser relies on and how many swaps it turns into trades,
     which is what the mocked tests cannot prove.
@@ -582,10 +586,13 @@ def probe(source: HeliusSource, now: float, asset: str = "JUP") -> dict:
                        "missing_fields": {f: n for f, n in missing.items() if n}}
     try:
         series = source.pyth.load_series(sorted(ASSETS), now - 2 * DAY, now, cache_get=lambda k: None, cache_put=lambda k, v: None)
-        out["pyth"] = {"ok": True, "assets": sorted(series)}
+        out["prices"] = {"ok": True, "assets": sorted(series)}
     except Exception as e:  # noqa: BLE001 (a diagnostic reports every failure)
         series = {}
-        out["pyth"] = {"ok": False, "error": str(e)[:300]}
+        out["prices"] = {"ok": False, "error": str(e)[:300]}
+    served = getattr(source.pyth, "served_by", None)
+    if served is not None:
+        out["prices"]["served_by"] = {a: sorted(v) for a, v in sorted(served.items())}
 
     def price_at(a: str, ts: float) -> float | None:
         ps = series.get(a)

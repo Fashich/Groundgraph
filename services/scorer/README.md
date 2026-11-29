@@ -22,10 +22,13 @@ No schema changes are needed. The model card of the last synthetic run is in `MO
 
 * The full pipeline runs end to end on the **synthetic** source (about 30 s on 2 CPU cores, including training) and
   the output was checked against the real API (DEMO_MODE true and false).
-* The **Helius** source is implemented and unit-tested against hand-written fixtures and mocked HTTP only. It has
-  **never been run against the live Helius or Pyth services** (no key and no network were available when it was
-  written). Treat the first real run as an integration test. Fixtures in `tests/fixtures_helius/` follow the public
-  response formats; they are not recordings.
+* The **Helius** source passed its first live check (`helius-probe`, 29 Nov 2026, Free plan key): the live Enhanced
+  Transactions response has every field the parser reads, 30 of 53 recent JUP swaps became trades of allow-listed
+  assets (the rest were other tokens or dust), and JSON-RPC answered. A full backfill on live data has not run yet.
+  Fixtures in `tests/fixtures_helius/` follow the public response formats; they are not recordings.
+* Price history comes from **public exchange candles** (Coinbase, then Binance, then OKX; no key). The Pyth Benchmarks
+  TradingView shim the first version used was retired by Pyth on 26 Aug 2026 and its successor needs a paid key.
+  Coinbase was checked live; Binance and OKX only with mocked responses so far.
 * `infra/docker/Dockerfile.scorer` has been written but **not built** in this environment.
 * All numbers in `MODEL_CARD.md` come from DEMO SYNTHETIC data. They show that the code works, not that it finds
   smart money on Solana mainnet.
@@ -37,7 +40,7 @@ All sources return the same `Dataset` object (wallets, transfer edges, swap trad
 | `--source` | Label in tables | What it is |
 |---|---|---|
 | `synthetic` | `demo-synthetic` | Generated world with planted smart money, whales, hubs and sybil groups. **Refuses to start unless `DEMO_MODE=true`.** |
-| `helius` | `helius-mainnet` | Real history from the Helius enhanced transactions API plus JSON-RPC, prices from Pyth Benchmarks. Needs `HELIUS_API_KEY`. 120 day backfill, resumable. |
+| `helius` | `helius-mainnet` | Real history from the Helius enhanced transactions API plus JSON-RPC, prices from public exchange candles. Needs `HELIUS_API_KEY` (Free plan, no card). 120 day backfill, resumable. |
 | `onchain` | `onchain` | Mirrors `trades` and `positions` of Groundgraph markets into `scored_positions` (used by the radar when the app has its own flow). |
 
 Wallet behaviour on `synthetic` and `helius` is spot swapping of six allow-listed assets (SOL, BTC, ETH, JUP, WIF,
@@ -111,7 +114,7 @@ next tick with a fresh connection.
 | `HELIUS_MAX_CREDITS_PER_RUN` | 60000 | Share of that budget one hourly run may use, so a single run cannot drain the month |
 | `HELIUS_UNIVERSE_SIZE`, `HELIUS_WALLET_PAGES` | 120, 5 | Wallets tracked, and pages (100 transactions each) fetched per wallet during the backfill |
 | `HELIUS_REFRESH_HOURS` | 48 | How often each finished wallet gets one page of its newest transactions (120 wallets every 48 h is about 180,000 credits a month) |
-| `PYTH_BENCHMARKS_URL`, `PYTH_API_KEY` | public URL, empty | Price history |
+| `PRICE_SOURCE` | `public` | Price history: `public` (Coinbase, Binance, OKX candles, no key) or `pyth` (`PYTH_BENCHMARKS_URL` with `PYTH_API_KEY`, only for a key that can still read a TradingView UDF history endpoint) |
 | `RADAR_INTERVAL_S`, `FULL_RUN_INTERVAL_S`, `RETRAIN_INTERVAL_S`, `TRACK_RECORD_INTERVAL_S` | 60, 3600, 604800, 86400 | Loop cadence |
 | `SCORER_SEED` | 20261012 | Seed for the model and the synthetic world |
 | `MODEL_CARD_PATH` | `services/scorer/MODEL_CARD.md` | Where the card is written (the Docker image uses `/data/MODEL_CARD.md`) |
@@ -151,7 +154,8 @@ Everything else runs without a database or network.
 | `test_clusters.py` | Louvain determinism with a fixed seed (also across processes with different `PYTHONHASHSEED`), sybil rules, layout |
 | `test_pipeline.py` | calibration, ECE, bootstrap, track record on a small world, reproducible training |
 | `test_db.py` | real Postgres: upserts, idempotency, hidden wallets, API shaped rows |
-| `test_helius.py` | Helius parsers, retries, budget, resume, Pyth shim, all with mocked HTTP |
+| `test_helius.py` | Helius parsers, retries, request and credit budgets, refresh, resume, probe, Pyth shim, all with mocked HTTP |
+| `test_candles.py` | Coinbase, Binance and OKX candle parsers, provider fallback, JUP never priced from Coinbase |
 | `test_synthetic_cli.py` | synthetic source, CLI refusal outside DEMO_MODE, loop with a fake clock, lint (no em dash, no banned terms, no secrets) |
 
 ### Radar versus the TypeScript SDK
@@ -187,7 +191,7 @@ The image is CPU only, runs as a non-root user and has a database healthcheck.
 
 ## Known gaps
 
-* Helius and Pyth paths are tested with fixtures and mocks only.
+* Beyond the one live probe, the Helius path and the Binance and OKX price providers are tested with mocks only.
 * On real data a 120 day backfill gives 3 training cutoffs, so the model is thin and its metrics have wide intervals.
 * Virtual trades are not rows in `trades` or `scored_positions` (the latter has a foreign key to `markets`), so a
   synthetic wallet's `volumeUsd` in `/wallets/:addr` is 0 unless it holds a position in a current market.
