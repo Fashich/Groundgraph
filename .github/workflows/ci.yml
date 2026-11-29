@@ -115,6 +115,40 @@ jobs:
           path: apps/web/test-results
           retention-days: 7
 
+  observability:
+    name: monitoring config and alert rules
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Alert rules fire on the simulated conditions (and stay quiet otherwise)
+        run: docker run --rm -v "$PWD/infra/observability:/cfg:ro" --entrypoint promtool prom/prometheus:v3.5.0 test rules /cfg/rules.test.yml
+      - name: Prometheus and Alertmanager configs are valid
+        run: |
+          mkdir -p /tmp/promdata && printf none > /tmp/promdata/.metrics_token
+          docker run --rm -v "$PWD/infra/observability:/etc/prometheus:ro" -v /tmp/promdata:/prometheus --entrypoint promtool prom/prometheus:v3.5.0 check config /etc/prometheus/prometheus.yml
+          for f in alertmanager.discord.yml alertmanager.silent.yml; do
+            docker run --rm -v "$PWD/infra/observability:/cfg:ro" --entrypoint amtool prom/alertmanager:v0.28.1 check-config "/cfg/$f"
+          done
+      - name: The monitoring stack starts, loads the rules and provisions the dashboard
+        env:
+          SESSION_SECRET: ci-only-not-a-secret
+          POSTGRES_PASSWORD: ci-only-not-a-secret
+        run: |
+          docker compose --profile observability up -d prometheus alertmanager grafana
+          for i in $(seq 1 60); do
+            curl -fsS http://127.0.0.1:9090/-/ready && curl -fsS http://127.0.0.1:9093/-/ready && curl -fsS http://127.0.0.1:3001/api/health && break
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:9090/api/v1/rules | jq -e '[.data.groups[].rules[]] | length == 6'
+          curl -fsS http://127.0.0.1:9090/api/v1/targets | jq -e '[.data.activeTargets[].labels.job] | sort == ["api","indexer","keeper"]'
+          curl -fsS -u admin:admin http://127.0.0.1:3001/api/dashboards/uid/groundgraph-overview | jq -e '.dashboard.panels | length == 12'
+      - if: always()
+        run: docker compose --profile observability logs --no-color prometheus alertmanager grafana | tail -n 80
+        env:
+          SESSION_SECRET: ci-only-not-a-secret
+          POSTGRES_PASSWORD: ci-only-not-a-secret
+
   docker:
     name: docker images build
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'

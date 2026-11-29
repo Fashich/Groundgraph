@@ -10,6 +10,8 @@ export function createKeeperMetrics(registry: prom.Registry) {
     fairValues: counter('gg_keeper_fair_values_written_total', 'fair_values rows written'),
     alerts: counter('gg_keeper_alerts_total', 'Alerts raised', ['severity']),
     dueMarkets: gauge('gg_keeper_due_markets', 'Markets past settle_ts that are not yet resolved'),
+    overdueMarkets: gauge('gg_keeper_overdue_markets', 'Markets still unresolved 10 minutes after settle_ts + VOID_GRACE_SECS: the void should have landed by then'),
+    minBalance: gauge('gg_keeper_min_balance_lamports', 'Low balance threshold (KEEPER_MIN_SOL) in lamports, for alert rules'),
     oracleAge: gauge('gg_keeper_oracle_age_seconds', 'Age of the latest reading per feed', ['symbol']),
     oracleStale: gauge('gg_keeper_oracle_stale', '1 when the latest reading is stale', ['symbol']),
     oracleSource: gauge('gg_keeper_oracle_source', '1 for the active price source', ['source']),

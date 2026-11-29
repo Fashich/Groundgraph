@@ -50,6 +50,8 @@ async function main(): Promise<void> {
   let keypair: Keypair | null = null;
   if (cfg.KEEPER_KEYPAIR) keypair = loadKeypair(cfg.KEEPER_KEYPAIR);
   const canSend = keypair !== null && cfg.KEEPER_SEND_TRANSACTIONS;
+  // only a sending keeper reads its balance; left at 0 otherwise so the low-balance rule cannot fire on a gauge nobody updates
+  if (canSend) metrics.minBalance.set(Number(cfg.minLamports));
   if (!keypair && cfg.KEEPER_SEND_TRANSACTIONS) {
     const msg = 'KEEPER_KEYPAIR is not set: the keeper runs READ-ONLY (oracle and fair values) and will NOT settle or void any market';
     if (cfg.NODE_ENV === 'production') throw new Error(msg);

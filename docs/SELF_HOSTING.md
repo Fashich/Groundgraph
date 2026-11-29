@@ -88,6 +88,33 @@ These run even while the machine hosting the stack is off. Add the secrets under
 Run any of them by hand from the Actions tab; manual runs default to a dry run that sends no transaction.
 GitHub disables scheduled workflows in public repositories after 60 days without repository activity.
 
+## Monitoring and alerts (optional)
+
+```bash
+docker compose --profile observability up -d   # Prometheus, Alertmanager and Grafana, about 300 MB of RAM
+```
+
+| What | Where (this machine only) |
+|---|---|
+| Grafana, dashboard "Groundgraph overview" | http://127.0.0.1:3001 (user `admin`, password `GRAFANA_ADMIN_PASSWORD` from `.env`, default `admin`: set your own) |
+| Prometheus, targets and alert states | http://127.0.0.1:9090/alerts |
+| Alertmanager | http://127.0.0.1:9093 |
+
+Alerts go to `ALERT_WEBHOOK_URL` (the Discord webhook the keeper uses); with it empty they only show in the UIs.
+
+| Alert | Fires when |
+|---|---|
+| `MarketOverdue` | a market is still open 10 minutes after `settle_ts` + 1 hour (its void should have landed), for 5 minutes |
+| `KeeperBalanceLow` | the keeper wallet is below `KEEPER_MIN_SOL` for 5 minutes (only for a keeper that sends transactions) |
+| `IndexerLagging` | the indexer is more than 1500 slots (about 10 minutes) behind, for 10 minutes |
+| `IndexerStalled` | the indexer has not finished a poll for 5 minutes |
+| `KeeperLoopStuck` | the keeper's oracle, settle or heartbeat loop has not finished an iteration for 10 minutes |
+| `ServiceDown` | the api, indexer or keeper does not answer `/metrics` for 3 minutes |
+
+The rules live in `infra/observability/rules.yml`; `rules.test.yml` simulates every one of them and CI runs it with
+`promtool test rules`. The keeper also sends its own alerts (low balance, failed settlements) to the same webhook; the
+monitoring stack adds the conditions a service cannot report about itself, such as being down or stuck.
+
 ## Troubleshooting
 
 - **Markets list is empty:** the indexer is still walking program history. Watch `docker compose logs indexer`; the public devnet RPC rate-limits, so a backfill can take a few minutes.

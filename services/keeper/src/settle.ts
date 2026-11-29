@@ -8,6 +8,8 @@ import type { Poster } from './poster';
 import { decideSettlement, retryDelaySecs, validateReading, type SettleDecision } from './settle-logic';
 
 const VOID_GRACE_SECS = 3600;
+/** how long after the void deadline a market may stay open before it counts as overdue (one void attempt plus retries) */
+const OVERDUE_MARGIN_SECS = 600;
 const LOCK_TTL_SECS = 90;
 
 export interface SettleDeps {
@@ -82,6 +84,8 @@ export class SettleLoop {
     const due = await listDueMarkets(this.d.sql, now);
     report.due = due.length;
     this.d.metrics.dueMarkets.set(due.length);
+    const overdueBefore = now.getTime() - ((this.d.voidGraceSecs ?? VOID_GRACE_SECS) + OVERDUE_MARGIN_SECS) * 1000;
+    this.d.metrics.overdueMarkets.set(due.filter((m) => m.settleTs.getTime() < overdueBefore).length);
     this.hot = false;
     if (due.length === 0) return report;
 

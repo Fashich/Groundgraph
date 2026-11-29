@@ -254,4 +254,20 @@ describe('Hermes mode (PYTH_API_KEY set)', () => {
     const rep = await l.runOnce();
     expect(rep.voided).toEqual([m.id]);
   });
+
+  it('reports a market as overdue only once the void deadline plus 10 minutes has passed', async () => {
+    await market('BONK'); // no settlement source: stays open until voided
+    const poster2 = new FakePoster();
+    poster2.voidMarket = async () => {
+      throw new Error('rpc down'); // the void keeps failing
+    };
+    const { l } = loop({ poster: poster2 });
+    const overdue = async () => (await h.metrics.overdueMarkets.get()).values[0]?.value;
+    nowMs = (SETTLE_TS + 3600 + 599) * 1000;
+    await l.runOnce();
+    expect(await overdue()).toBe(0);
+    nowMs = (SETTLE_TS + 3600 + 601) * 1000;
+    await l.runOnce();
+    expect(await overdue()).toBe(1);
+  });
 });
