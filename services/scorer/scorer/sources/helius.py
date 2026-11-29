@@ -28,6 +28,7 @@ from ..config import ASSETS, DAY, DS_HELIUS, USDC_MINT, USDT_MINT, WSOL_MINT, Pa
 from ..dataset import Dataset, DatasetBuilder
 from ..prices import PriceSeries
 from .http import HttpError, JsonClient, RateLimiter
+from .candles import PublicCandles
 from .pyth import PythBenchmarks
 
 log = logging.getLogger("scorer.helius")
@@ -43,6 +44,11 @@ MIN_EDGE_USD = 1.0  # smaller SOL transfers are ignored (dust, rent)
 STATE_UNIVERSE = "scorer:helius:universe"
 STATE_CHECKPOINT = "scorer:helius:checkpoint"
 STATE_BALANCES = "scorer:helius:balances"
+STATE_CREDITS = "scorer:helius:credits"  # {"YYYY-MM": credits spent that calendar month (UTC)}
+
+# Helius bills in credits, not requests (docs: helius.dev/docs/billing/plans). The Free plan has 1,000,000 a month.
+CREDITS_ENHANCED = 100  # one Enhanced Transactions call (one page of up to 100 transactions)
+CREDITS_RPC = 1  # getBalance, getAccountInfo, getTokenLargestAccounts
 
 MINT_TO_ASSET = {v["mint"]: k for k, v in ASSETS.items()}  # includes the wrapped SOL mint
 DEX = "dex:"
@@ -251,21 +257,71 @@ class HeliusSource:
     name = "helius"
     label = DS_HELIUS
 
-    def __init__(self, client: HeliusClient, pyth: PythBenchmarks, params: Params, backfill_days: int = 120, universe_size: int = 300,
-                 holders_per_mint: int = 10, seed_pages: int = 5, wallet_pages: int = 20):
+    def __init__(self, client: HeliusClient, pyth: PythBenchmarks | PublicCandles, params: Params, backfill_days: int = 120, universe_size: int = 120,
+                 holders_per_mint: int = 10, seed_pages: int = 2, wallet_pages: int = 5, monthly_credits: int | None = None,
+                 run_credits: int | None = None, refresh_hours: float = 48.0):
         self.client, self.pyth, self.params = client, pyth, params
         self.backfill_days, self.universe_size = backfill_days, universe_size
         self.holders_per_mint, self.seed_pages, self.wallet_pages = holders_per_mint, seed_pages, wallet_pages
+        # None: no credit accounting (unit tests that only count requests)
+        self.monthly_credits, self.run_credits, self.refresh_s = monthly_credits, run_credits, refresh_hours * 3600.0
 
     @classmethod
     def from_settings(cls, settings: Settings, params: Params) -> "HeliusSource":
         import os
 
-        budget = int(os.environ.get("HELIUS_MAX_REQUESTS_PER_RUN", "3000"))
+        env = os.environ
+        budget = int(env.get("HELIUS_MAX_REQUESTS_PER_RUN", "3000"))
         client = HeliusClient.from_settings(settings, budget=budget)
-        key = os.environ.get("PYTH_API_KEY", "")
-        pyth = PythBenchmarks(settings.pyth_benchmarks_url, JsonClient(limiter=RateLimiter(5.0), secrets=[key, settings.helius_api_key]), api_key=key)
-        return cls(client, pyth, params, backfill_days=settings.helius_backfill_days)
+        if env.get("PRICE_SOURCE", "public").lower() == "pyth":  # a Pyth Pro key with access to a TradingView UDF history endpoint
+            key = env.get("PYTH_API_KEY", "")
+            pyth = PythBenchmarks(settings.pyth_benchmarks_url, JsonClient(limiter=RateLimiter(5.0), secrets=[key, settings.helius_api_key]), api_key=key)
+        else:  # default: free public exchange candles (the Pyth Benchmarks shim was retired on 26 August 2026)
+            pyth = PublicCandles(JsonClient(limiter=RateLimiter(3.0), max_retries=1, timeout=10.0))
+        return cls(
+            client, pyth, params, backfill_days=settings.helius_backfill_days,
+            universe_size=int(env.get("HELIUS_UNIVERSE_SIZE", "120")),
+            wallet_pages=int(env.get("HELIUS_WALLET_PAGES", "5")),
+            # stay well inside the 1,000,000 credits of the Free plan; a run never spends more than run_credits
+            monthly_credits=int(env.get("HELIUS_MONTHLY_CREDITS", "800000")),
+            run_credits=int(env.get("HELIUS_MAX_CREDITS_PER_RUN", "60000")),
+            refresh_hours=float(env.get("HELIUS_REFRESH_HOURS", "48")),
+        )
+
+    # ---- credit accounting
+    @staticmethod
+    def month_key(now: float) -> str:
+        import time as _t
+
+        return _t.strftime("%Y-%m", _t.gmtime(now))
+
+    def credits_spent(self, conn: psycopg.Connection, now: float) -> int:
+        return int((store.load_state(conn, STATE_CREDITS) or {}).get(self.month_key(now), 0))
+
+    def _record_credits(self, conn: psycopg.Connection, now: float, enhanced_before: int, rpc_before: int) -> int:
+        used = (self.client.enhanced.requests_made - enhanced_before) * CREDITS_ENHANCED + (self.client.rpc_client.requests_made - rpc_before) * CREDITS_RPC
+        doc = store.load_state(conn, STATE_CREDITS) or {}
+        k = self.month_key(now)
+        doc[k] = int(doc.get(k, 0)) + used
+        store.save_state(conn, STATE_CREDITS, {m: v for m, v in doc.items() if m >= self.month_key(now - 400 * DAY)})
+        conn.commit()
+        return used
+
+    def _apply_credit_budget(self, conn: psycopg.Connection, now: float) -> int | None:
+        """Turn the credits left this month into request budgets for this run. Returns the credits allowed (None: unmetered)."""
+        if self.monthly_credits is None:
+            return None
+        left = max(0, self.monthly_credits - self.credits_spent(conn, now))
+        allow = left if self.run_credits is None else min(left, self.run_credits)
+        rpc_share = min(allow, 1000)  # RPC calls cost 1 credit: a small fixed share covers holders and balances
+        enh = self.client.enhanced.requests_made + (allow - rpc_share) // CREDITS_ENHANCED
+        rpc = self.client.rpc_client.requests_made + rpc_share // CREDITS_RPC
+        self.client.enhanced.budget = enh if self.client.enhanced.budget is None else min(self.client.enhanced.budget, enh)
+        self.client.rpc_client.budget = rpc if self.client.rpc_client.budget is None else min(self.client.rpc_client.budget, rpc)
+        if allow < CREDITS_ENHANCED:
+            log.warning("Helius credit budget for %s is used up (%s of %s): building the dataset from stored history only",
+                        self.month_key(now), self.monthly_credits - left, self.monthly_credits)
+        return allow
 
     # ---- seeding
     def seed_universe(self, now: float) -> list[str]:
@@ -332,10 +388,49 @@ class HeliusSource:
             if len(txs) < 100 or oldest < horizon:
                 done = True
                 break
-        return {"before": before, "done": done, "funder": funder, "pages": cp.get("pages", 0) + pages}
+        out = {"before": before, "done": done, "funder": funder, "pages": cp.get("pages", 0) + pages}
+        if done:
+            out["refreshed_at"] = now
+        return out
+
+    def refresh_wallet(self, conn: psycopg.Connection, wallet: str, now: float, cp: dict, price_at: PriceAt) -> dict:
+        """One page of the wallet's newest transactions, so a finished backfill keeps up with new trades.
+
+        Inserts are idempotent (ON CONFLICT DO NOTHING), so overlapping pages cost credits but never duplicate edges.
+        A wallet with more than 100 transactions between two refreshes keeps a gap; the refresh interval bounds it.
+        """
+        horizon = now - self.backfill_days * DAY
+        txs = self.client.enhanced_transactions(wallet, limit=100)
+        rows: list[tuple] = []
+        for tx in txs:
+            if float(tx.get("timestamp") or 0) < horizon:
+                continue
+            for t in swap_trades(tx, wallet, price_at):
+                a, b = (dex_node(t.asset), wallet) if t.side > 0 else (wallet, dex_node(t.asset))
+                rows.append((a, b, t.asset, t.usd, t.ts, t.sig))
+            if tx.get("type") != "SWAP":
+                for e in native_edges(tx, price_at):
+                    if wallet in (e.src, e.dst):
+                        rows.append((e.src, e.dst, "SOL", e.usd, e.ts, e.sig))
+        if rows:
+            store.insert_edges(conn, rows, DS_HELIUS)
+        return {**cp, "refreshed_at": now, "pages": cp.get("pages", 0) + 1}
 
     def backfill(self, conn: psycopg.Connection, now: float, max_wallets: int | None = None) -> dict:
-        """Seed (once) and continue the backfill. Safe to call repeatedly: checkpoints make it resumable and idempotent."""
+        """Seed (once), continue the backfill, then refresh finished wallets. Safe to call repeatedly: checkpoints make it
+        resumable and idempotent, and the monthly credit budget caps what one run may spend."""
+        e0, r0 = self.client.enhanced.requests_made, self.client.rpc_client.requests_made
+        allowed = self._apply_credit_budget(conn, now)
+        try:
+            out = self._backfill(conn, now, max_wallets)
+        finally:
+            if allowed is not None:
+                used = self._record_credits(conn, now, e0, r0)
+        if allowed is not None:
+            out.update({"credits_this_run": used, "credits_this_month": self.credits_spent(conn, now), "credits_monthly_cap": self.monthly_credits})
+        return out
+
+    def _backfill(self, conn: psycopg.Connection, now: float, max_wallets: int | None = None) -> dict:
         prices = self.pyth.load_series(
             sorted(ASSETS), now - (self.backfill_days + 2) * DAY, now,
             cache_get=lambda k: store.load_state(conn, k), cache_put=lambda k, v: store.save_state(conn, k, v),
@@ -347,10 +442,11 @@ class HeliusSource:
             return None if ps is None or ts < ps.t0 else float(ps.at(ts))
 
         uni = store.load_state(conn, STATE_UNIVERSE)
-        if not uni or not uni.get("wallets"):
+        if (not uni or not uni.get("wallets")) and not self.client.enhanced.exhausted():
             uni = {"wallets": self.seed_universe(now), "seeded_at": now}
             store.save_state(conn, STATE_UNIVERSE, uni)
             conn.commit()
+        uni = uni or {"wallets": []}  # no universe yet and no credits left to seed one
         cps = store.load_state(conn, STATE_CHECKPOINT) or {"wallets": {}}
         conn.commit()
         n_done = n_new = 0
@@ -368,6 +464,22 @@ class HeliusSource:
             n_new += 1
             store.save_state(conn, STATE_CHECKPOINT, cps)  # checkpoint after every wallet: a crash loses at most one
             conn.commit()
+        # finished wallets whose last refresh is the oldest go first, while the budget lasts
+        due = sorted(
+            (c.get("refreshed_at", 0.0), w) for w, c in cps["wallets"].items() if c.get("done") and now - c.get("refreshed_at", 0.0) >= self.refresh_s
+        )
+        n_refreshed = 0
+        for _, w in due:
+            if self.client.enhanced.exhausted():
+                break
+            try:
+                cps["wallets"][w] = self.refresh_wallet(conn, w, now, cps["wallets"][w], price_at)
+            except HttpError as e:
+                log.warning("refresh of %s skipped for this run: %s", w, e)
+                continue
+            n_refreshed += 1
+            store.save_state(conn, STATE_CHECKPOINT, cps)
+            conn.commit()
         n_done = sum(1 for c in cps["wallets"].values() if c.get("done"))
         bal = store.load_state(conn, STATE_BALANCES) or {}
         for w in uni["wallets"]:
@@ -380,7 +492,8 @@ class HeliusSource:
                     bal[w] = {"lamports": lam, "ts": now}
         store.save_state(conn, STATE_BALANCES, bal)
         conn.commit()
-        return {"universe": len(uni["wallets"]), "wallets_done": n_done, "wallets_this_run": n_new, "requests": self.client.requests_made}
+        return {"universe": len(uni["wallets"]), "wallets_done": n_done, "wallets_this_run": n_new, "wallets_refreshed": n_refreshed,
+                "requests": self.client.requests_made}
 
     # ---- dataset
     def load_dataset(self, conn: psycopg.Connection, now: float) -> Dataset:
@@ -449,3 +562,49 @@ class HeliusSource:
         ds = b.build(self.params)
         ds.meta = {"source": "helius-mainnet", "backfill_days": self.backfill_days, "n_universe": len(uni), "n_backfilled": len(wallets)}
         return ds
+
+
+# --------------------------------------------------------------------------- live probe
+PROBE_FIELDS = ("signature", "timestamp", "type", "feePayer", "tokenTransfers", "nativeTransfers")
+
+
+def probe(source: HeliusSource, now: float, asset: str = "JUP") -> dict:
+    """First contact with the live services, cheaply: one Enhanced Transactions page of recent swaps of one asset
+    (100 credits), one getBalance (1 credit) and two days of price history per asset. Writes nothing.
+
+    Reports whether the live response has the fields the parser relies on and how many swaps it turns into trades,
+    which is what the mocked tests cannot prove.
+    """
+    out: dict = {"asset": asset, "credits_estimate": CREDITS_ENHANCED + CREDITS_RPC}
+    try:
+        txs = source.client.enhanced_transactions(ASSETS[asset]["mint"], limit=100, tx_type="SWAP")
+    except (HttpError, HeliusError) as e:
+        out["enhanced"] = {"ok": False, "error": str(e)[:300]}
+        return out
+    missing = {f: sum(1 for t in txs if f not in t) for f in PROBE_FIELDS}
+    out["enhanced"] = {"ok": True, "transactions": len(txs), "types": sorted({str(t.get("type")) for t in txs}),
+                       "missing_fields": {f: n for f, n in missing.items() if n}}
+    try:
+        series = source.pyth.load_series(sorted(ASSETS), now - 2 * DAY, now, cache_get=lambda k: None, cache_put=lambda k, v: None)
+        out["prices"] = {"ok": True, "assets": sorted(series)}
+    except Exception as e:  # noqa: BLE001 (a diagnostic reports every failure)
+        series = {}
+        out["prices"] = {"ok": False, "error": str(e)[:300]}
+    served = getattr(source.pyth, "served_by", None)
+    if served is not None:
+        out["prices"]["served_by"] = {a: sorted(v) for a, v in sorted(served.items())}
+
+    def price_at(a: str, ts: float) -> float | None:
+        ps = series.get(a)
+        return None if ps is None or ts < ps.t0 else float(ps.at(ts))
+
+    trades = [t for tx in txs if tx.get("feePayer") for t in swap_trades(tx, tx["feePayer"], price_at)]
+    out["parsed"] = {"swaps_to_trades": len(trades), "of_transactions": len(txs),
+                     "assets": sorted({t.asset for t in trades}), "usd_total": round(sum(t.usd for t in trades), 2)}
+    payer = next((t.get("feePayer") for t in txs if t.get("feePayer")), None)
+    if payer:
+        try:
+            out["rpc"] = {"ok": True, "getBalance_lamports": source.client.balance_lamports(payer)}
+        except (HttpError, HeliusError) as e:
+            out["rpc"] = {"ok": False, "error": str(e)[:300]}
+    return out
