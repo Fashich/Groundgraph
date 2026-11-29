@@ -9,7 +9,7 @@ What it produces, per run:
 | Output | Table | Notes |
 |---|---|---|
 | Wallet score 0..100 with five named contributions that sum to the score | `wallet_scores`, `wallet_features` | `contributions` keys: `whale_overlap`, `entry_timing`, `hit_rate`, `centrality`, `lead_time` |
-| Smart / top flags, cluster, sybil cluster | `wallet_scores`, `wallets` | sybil members get weight x0.5 in the radar |
+| Smart / top flags, cluster, sybil cluster | `wallet_scores`, `wallets` | the radar counts a sybil cluster as one wallet at weight x0.5 |
 | 3D layout | `graph_layout` | coordinates clipped to [-1.6, 1.6] |
 | Per-market radar (P ABOVE, interval, edge, flagged wallets) | `market_radar` | one row per market per minute, thinned to hourly after 48 h |
 | Mirror of positions used by the radar | `scored_positions` | `usdc` in base units, `entry_price` is the ABOVE price |
@@ -158,6 +158,7 @@ Everything else runs without a database or network.
 | `test_labels_splits.py`, `test_leakage.py` | labels, temporal split with embargo, group folds, no look-ahead (truncate and scramble-the-future tests) |
 | `test_model_head.py` | GraphSAGE shapes, determinism, monotone head, integer contributions summing to the score |
 | `test_clusters.py` | Louvain determinism with a fixed seed (also across processes with different `PYTHONHASHSEED`), sybil rules, layout |
+| `test_sybil_robustness.py` | manipulation: clones never buy more influence than one wallet with the same capital, clones alone never make a market ready, live and backtest merge clusters alike, known gap (3 hop funding) |
 | `test_pipeline.py` | calibration, ECE, bootstrap, track record on a small world, reproducible training |
 | `test_db.py` | real Postgres: upserts, idempotency, hidden wallets, API shaped rows |
 | `test_helius.py` | Helius parsers, retries, request and credit budgets, refresh, resume, probe, Pyth shim, all with mocked HTTP |

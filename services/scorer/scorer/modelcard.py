@@ -160,7 +160,9 @@ def render_model_card(ds: Dataset, params: Params, tr: TrainResult, track: Track
     add("## Known failure modes")
     add("")
     add("* Sybil and copy trading: wallets funded by one source that copy a profitable leader look like several independent smart wallets. "
-        f"Flagged wallets sharing a non hub funder within {params.sybil_hops} hops (at least {params.sybil_min_wallets}) get their weight capped at x{params.radar_sybil_cap}. Operators that fund through many hops or through exchanges are not caught.")
+        f"Flagged wallets sharing a non hub funder within {params.sybil_hops} hops (at least {params.sybil_min_wallets}) form a cluster that the radar counts as one wallet at x{params.radar_sybil_cap} weight, "
+        "so funding more clones buys no more influence than holding the same capital in one wallet, and clones alone never make a market ready. "
+        "Operators that fund through more hops or through exchanges are not caught.")
     add("* Thin markets: the radar needs at least 3 flagged wallets and 10 scored trades, otherwise it shows the Building state. With few flagged wallets the confidence interval is wide and the edge is noise.")
     add("* Regime change: labels come from a recent window. After a volatility regime change the early entry and PnL proxies shift, so the weekly retrain matters.")
     add("* Label proxy: top decile PnL and early entries can reward luck and large size. The model predicts the proxy, not skill.")
