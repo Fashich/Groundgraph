@@ -47,6 +47,8 @@ def build_parser() -> argparse.ArgumentParser:
     add_common(tr)
     lp = sub.add_parser("loop", help="docker entrypoint: radar every minute, hourly run, weekly retrain, nightly track record")
     add_common(lp)
+    hp = sub.add_parser("helius-probe", help="check HELIUS_API_KEY and the live response format: about 101 credits, writes nothing")
+    hp.add_argument("--asset", default="JUP", help="asset whose recent swaps are sampled (default JUP)")
     return p
 
 
@@ -56,6 +58,18 @@ def main(argv: list[str] | None = None, env: dict | None = None) -> int:
         args.cmd, args.once = "run", True
     settings = Settings.from_env(env)
     logging.basicConfig(level=getattr(logging, settings.log_level, logging.INFO), format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    if args.cmd == "helius-probe":
+        from .sources.helius import HeliusError, HeliusSource, probe
+
+        try:
+            src = HeliusSource.from_settings(settings, Params.for_source("helius", settings.seed))
+        except HeliusError as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 2
+        report = probe(src, time.time(), args.asset.upper())
+        print(json.dumps(report, indent=2, default=str))
+        ok = report.get("enhanced", {}).get("ok") and report.get("parsed", {}).get("swaps_to_trades", 0) > 0
+        return 0 if ok else 1
     try:
         source = settings.check_source(args.source)
     except PermissionError as e:

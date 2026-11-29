@@ -70,6 +70,7 @@ DEMO_MODE=true python -m scorer run-once --source synthetic
 DEMO_MODE=true python -m scorer run-once --source synthetic --train
 
 # long running scheduler (this is the Docker entrypoint)
+python -m scorer helius-probe                     # first contact: about 101 credits, writes nothing, checks the live format
 python -m scorer loop --source helius
 
 # individual jobs
@@ -105,7 +106,11 @@ next tick with a fresh connection.
 | `HELIUS_API_KEY` | empty | Needed for `helius`. Never logged; URLs are redacted in errors |
 | `HELIUS_ENHANCED_RPS`, `HELIUS_RPC_RPS` | 2, 8 | Client-side rate limits |
 | `HELIUS_BACKFILL_DAYS` | 120 | Backfill depth |
-| `HELIUS_MAX_REQUESTS_PER_RUN` | 3000 | Request budget per run; the backfill resumes from its checkpoint next run |
+| `HELIUS_MAX_REQUESTS_PER_RUN` | 3000 | Hard request cap per run (the credit budget below is usually tighter) |
+| `HELIUS_MONTHLY_CREDITS` | 800000 | Credits the scorer may spend per calendar month (UTC). The Free plan has 1,000,000; an Enhanced Transactions page costs 100, an RPC call 1. Spent credits are stored in `indexer_state` |
+| `HELIUS_MAX_CREDITS_PER_RUN` | 60000 | Share of that budget one hourly run may use, so a single run cannot drain the month |
+| `HELIUS_UNIVERSE_SIZE`, `HELIUS_WALLET_PAGES` | 120, 5 | Wallets tracked, and pages (100 transactions each) fetched per wallet during the backfill |
+| `HELIUS_REFRESH_HOURS` | 48 | How often each finished wallet gets one page of its newest transactions (120 wallets every 48 h is about 180,000 credits a month) |
 | `PYTH_BENCHMARKS_URL`, `PYTH_API_KEY` | public URL, empty | Price history |
 | `RADAR_INTERVAL_S`, `FULL_RUN_INTERVAL_S`, `RETRAIN_INTERVAL_S`, `TRACK_RECORD_INTERVAL_S` | 60, 3600, 604800, 86400 | Loop cadence |
 | `SCORER_SEED` | 20261012 | Seed for the model and the synthetic world |

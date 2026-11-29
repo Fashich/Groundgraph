@@ -427,3 +427,87 @@ def test_too_few_backfilled_wallets_is_a_clear_error(db):
     install_mocks(wallets, NOW_TS)
     with pytest.raises(HeliusError, match="backfilled"):
         make_source().load_dataset(db, NOW_TS)
+
+
+# --------------------------------------------------------------------------- credit budget, refresh, probe
+def metered_source(monthly, run=None, refresh_hours=48.0):
+    src = make_source()
+    src.monthly_credits, src.run_credits, src.refresh_s = monthly, run, refresh_hours * 3600.0
+    return src
+
+
+@pytest.mark.db
+@responses.activate
+def test_credits_are_counted_per_month_and_a_run_never_exceeds_its_share(db):
+    wallets = fake_world()
+    seen = install_mocks(wallets, NOW_TS)
+    out = metered_source(monthly=800_000, run=2_500).backfill(db, NOW_TS)
+    # 2,500 credits: 1,000 reserved for RPC, so at most 15 Enhanced calls of 100 credits
+    assert seen["enhanced"] <= 15
+    assert out["credits_this_run"] <= 2_500 and out["credits_this_run"] == out["credits_this_month"]
+    assert store.load_state(db, "scorer:helius:credits") == {HeliusSource.month_key(NOW_TS): out["credits_this_run"]}
+    # a second run adds to the same month
+    out2 = metered_source(monthly=800_000, run=2_500).backfill(db, NOW_TS)
+    assert out2["credits_this_month"] == out["credits_this_run"] + out2["credits_this_run"]
+
+
+@pytest.mark.db
+@responses.activate
+def test_a_spent_month_makes_no_helius_calls_and_keeps_the_stored_history(db):
+    wallets = fake_world()
+    seen = install_mocks(wallets, NOW_TS)
+    make_source().backfill(db, NOW_TS)  # unmetered: everything stored
+    edges = db.cursor().execute("SELECT count(*) FROM wallet_edges").fetchone()[0]
+    store.save_state(db, "scorer:helius:credits", {HeliusSource.month_key(NOW_TS): 800_000})
+    db.commit()
+    calls_before = seen["enhanced"]
+    later = NOW_TS + 3 * DAY  # refresh would be due, but there is no credit left
+    out = metered_source(monthly=800_000).backfill(db, later)
+    assert seen["enhanced"] == calls_before and out["wallets_refreshed"] == 0 and out["credits_this_run"] == 0
+    assert db.cursor().execute("SELECT count(*) FROM wallet_edges").fetchone()[0] == edges
+    # a new month has a new budget
+    nxt = NOW_TS + 40 * DAY
+    assert metered_source(monthly=800_000).credits_spent(db, nxt) == 0
+
+
+@pytest.mark.db
+@responses.activate
+def test_finished_wallets_are_refreshed_after_the_interval_only(db):
+    wallets = fake_world()
+    seen = install_mocks(wallets, NOW_TS)
+    make_source().backfill(db, NOW_TS)
+    calls = seen["enhanced"]
+    # 47 hours later: not due yet
+    out = metered_source(monthly=None, refresh_hours=48).backfill(db, NOW_TS + 47 * 3600)
+    assert out["wallets_refreshed"] == 0 and seen["enhanced"] == calls
+    # 49 hours later: every finished wallet gets one page of its newest transactions, idempotently
+    edges = db.cursor().execute("SELECT count(*) FROM wallet_edges").fetchone()[0]
+    out = metered_source(monthly=None, refresh_hours=48).backfill(db, NOW_TS + 49 * 3600)
+    assert out["wallets_refreshed"] == len(wallets) and seen["enhanced"] == calls + len(wallets)
+    assert db.cursor().execute("SELECT count(*) FROM wallet_edges").fetchone()[0] == edges  # same pages: no duplicates
+    cp = store.load_state(db, "scorer:helius:checkpoint")["wallets"]
+    assert all(c["refreshed_at"] == NOW_TS + 49 * 3600 for c in cp.values())
+
+
+@responses.activate
+def test_probe_reports_fields_parsing_and_rpc_without_writing():
+    from scorer.sources.helius import probe
+
+    wallets = fake_world()
+    install_mocks(wallets, NOW_TS)
+    rep = probe(make_source(), NOW_TS, "JUP")
+    assert rep["enhanced"]["ok"] and rep["enhanced"]["transactions"] == 100
+    # the seed mock returns bare swaps without transfer legs: the probe must say so instead of claiming success
+    assert rep["enhanced"]["missing_fields"] == {"tokenTransfers": 100, "nativeTransfers": 100}
+    assert rep["parsed"]["swaps_to_trades"] == 0
+    assert rep["rpc"]["ok"] and rep["rpc"]["getBalance_lamports"] == 25_000_000_000
+    assert rep["pyth"]["ok"]
+
+
+@responses.activate
+def test_probe_reports_a_rejected_key():
+    from scorer.sources.helius import probe
+
+    responses.add(responses.GET, re.compile(r"https://api\.helius\.xyz/.*"), status=401, json={"error": "invalid api key"})
+    rep = probe(make_source(), NOW_TS)
+    assert rep["enhanced"]["ok"] is False and "401" in rep["enhanced"]["error"] and KEY not in json.dumps(rep)
