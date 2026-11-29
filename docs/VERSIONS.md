@@ -26,6 +26,32 @@ cargo +1.99.0 test -p groundgraph-tests            # LiteSVM integration suite (
 cargo +1.99.0 test -p groundgraph-tests --test cu -- --nocapture   # compute unit table
 ```
 
+### Verifiable build
+
+`solana-verify build --library-name groundgraph` (solana-verify 0.5.2, needs Docker) compiles the program inside the
+official image pinned by digest for Agave 4.3.0, which `[workspace.metadata.cli]` in the root `Cargo.toml` selects. The
+`verifiable-build` workflow runs it on every change to the program and writes both hashes to its run summary: the build of
+that commit and the program on devnet.
+
+Status on 30 Nov 2026: the devnet program (`5W8BS9j9ZFH7Uscjq2Sh7tU5SVmvf7Ay3fJMDjTnRPCC`, deployed 12 Oct 2026 at slot
+510333684) has the sha256 recorded in `programs/groundgraph/deployments/devnet.json` (`afd8f685...` over the
+266216 byte binary, checked against the on-chain ProgramData); `solana-verify get-program-hash`, which hashes the
+binary without its trailing zero bytes, reports `908713e085662ade1f50cd02f33ffd1e30e618caed7cae713c5669f825978090`
+for it. It was built with a plain `cargo build-sbf`, not in the
+pinned image, so it cannot be reproduced from the repository yet. The next upgrade closes that gap:
+
+```
+VERIFIABLE=1 scripts/deploy-devnet.sh          # builds with solana-verify from a clean, committed tree, then upgrades
+solana-verify verify-from-repo -u devnet --program-id 5W8BS9j9ZFH7Uscjq2Sh7tU5SVmvf7Ay3fJMDjTnRPCC \
+  --library-name groundgraph --commit-hash <deployed commit> https://github.com/Fashich/Groundgraph
+                                               # rebuilds from GitHub, compares, and (signed by the upgrade authority,
+                                               # .keys/deployer.json) writes the verification PDA
+solana-verify remote submit-job --program-id 5W8BS9j9ZFH7Uscjq2Sh7tU5SVmvf7Ay3fJMDjTnRPCC --uploader <upgrade authority>
+                                               # OtterSec rebuilds it too; explorers then show the program as verified
+```
+
+`devnet.json` records how each deployment was built (`build`: `cargo build-sbf` or `solana-verify build @ <commit>`).
+
 ## TypeScript
 
 | Component | Version | Notes |

@@ -10,6 +10,9 @@
 #   MAX_LEN        reserved ProgramData size in bytes (default 280000; the CLI default of 2x the binary costs about 2.7 SOL).
 #                  The program can later be upgraded to any binary up to MAX_LEN bytes; a bigger one needs `solana program extend`.
 #   SKIP_BUILD=1   do not (re)build target/deploy/groundgraph.so
+#   VERIFIABLE=1   always build with `solana-verify build` in the pinned Agave image (needs Docker and solana-verify), so
+#                  the deployed bytes can be reproduced from the repository; afterwards run the verify-from-repo steps in
+#                  docs/VERSIONS.md
 #   DEPLOY_RECORD  where to write the result (default programs/groundgraph/deployments/devnet.json); local rehearsals
 #                  must point this elsewhere so the real record is not overwritten
 #   KEYS_DIR       override the key directory
@@ -36,8 +39,14 @@ PROGRAM_ID="$(solana-keygen pubkey "$KEYS_DIR/program.json")"
 DEPLOYER="$(solana-keygen pubkey "$KEYS_DIR/deployer.json")"
 
 # ---- build ----
+BUILD_KIND="cargo build-sbf"
 newest_src="$(find programs/groundgraph/src programs/groundgraph/Cargo.toml Cargo.toml -type f -newer "$SO" 2>/dev/null | head -1 || true)"
-if [ "${SKIP_BUILD:-0}" != "1" ] && { [ ! -f "$SO" ] || [ -n "$newest_src" ]; }; then
+if [ "${VERIFIABLE:-0}" = "1" ]; then
+  [ -z "$(git status --porcelain -- programs Cargo.toml Cargo.lock)" ] || { echo "VERIFIABLE=1 needs a clean, committed program tree" >&2; exit 1; }
+  echo "[deploy] building program (solana-verify build, pinned Agave image)"
+  solana-verify build --library-name groundgraph >/dev/null
+  BUILD_KIND="solana-verify build @ $(git rev-parse HEAD)"
+elif [ "${SKIP_BUILD:-0}" != "1" ] && { [ ! -f "$SO" ] || [ -n "$newest_src" ]; }; then
   echo "[deploy] building program (cargo build-sbf)"
   CARGO_BUILD_JOBS=2 cargo build-sbf --manifest-path programs/groundgraph/Cargo.toml --sbf-out-dir target/deploy >/dev/null
 fi
@@ -131,9 +140,9 @@ if [ "$ONCHAIN_SHA" != "$SHA" ]; then
   exit 1
 fi
 
-python3 -I - "$RECORD" "$RPC_URL" "$PROGRAM_ID" "$TX" "$SLOT" "$DEPLOYER" "$SIZE" "$SHA" "$LEN" "$AUTH" "$MAX_LEN" <<'PY'
+python3 -I - "$RECORD" "$RPC_URL" "$PROGRAM_ID" "$TX" "$SLOT" "$DEPLOYER" "$SIZE" "$SHA" "$LEN" "$AUTH" "$MAX_LEN" "$BUILD_KIND" <<'PY'
 import json, sys, datetime
-path, rpc, pid, tx, slot, deployer, size, sha, plen, auth, max_len = sys.argv[1:]
+path, rpc, pid, tx, slot, deployer, size, sha, plen, auth, max_len, build = sys.argv[1:]
 rec = {
     "cluster": "devnet" if "devnet" in rpc else rpc,
     "programId": pid,
@@ -147,6 +156,7 @@ rec = {
     "programDataLengthBytes": int(plen) if plen.isdigit() else None,
     "maxLenBytes": int(max_len),
     "binarySha256": sha,
+    "build": build,
     "verified": "on-chain program bytes equal target/deploy/groundgraph.so (sha256)",
 }
 with open(path, "w") as f:

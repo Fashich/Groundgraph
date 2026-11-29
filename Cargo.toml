@@ -2,6 +2,10 @@
 members = ["programs/groundgraph", "tests"]
 resolver = "2"
 
+# Toolchain of the verifiable build: `solana-verify build` reads this to pick its pinned Agave image (docs/VERSIONS.md).
+[workspace.metadata.cli]
+solana = "4.3.0"
+
 [workspace.package]
 edition = "2021"
 rust-version = "1.89.0"
