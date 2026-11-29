@@ -20,12 +20,16 @@ export const WALLET_INSTALL = [
   { name: 'Backpack', url: 'https://backpack.app/downloads', mono: 'B', bg: '#E33E3F' },
 ] as const;
 
-function friendly(e: unknown): string {
+export function friendly(e: unknown): string {
   const msg = String((e as { message?: string })?.message ?? e ?? '');
   if (/reject|denied|declin|cancel|closed/i.test(msg)) return 'The request was rejected in your wallet. Nothing was signed.';
   if (/not ready|not installed/i.test(msg)) return 'That wallet is not available in this browser.';
   if (isApiError(e)) return e.message;
-  return msg || 'Something went wrong. Please try again.';
+  if (msg) return msg;
+  // some wallets reject with an error that has no message: name what failed instead of a blank "something went wrong"
+  const name = (e as { name?: string } | null)?.name;
+  const kind = name && name !== 'Error' ? ` (${name})` : '';
+  return `The wallet did not complete the request${kind}. Try again, or use Phantom, Solflare or Backpack.`;
 }
 
 async function until<T>(get: () => T | null | undefined, ms: number): Promise<T | null> {
