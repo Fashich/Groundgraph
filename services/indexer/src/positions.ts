@@ -8,6 +8,9 @@
  * - merge:  burns m of each side for m USDC. The proceeds are split between the sides in proportion to the cost each
  *           side released (50/50 when both released nothing). realized per side = its proceeds - its released cost
  * - seed:   the market creator receives outcome shares at creation. They are carried at the initial pool price.
+ * - transfer: shares moved outside the program (an SPL transfer between wallets, found by comparing token balances
+ *           with the events). Arriving shares are carried at the price of their side when the move was detected;
+ *           leaving shares release their cost in proportion, with no realized result, because nothing was sold.
  * The API reports pnl = value + realized - cost, so a position that was fully sold shows exactly its realized result.
  */
 export type Side = 'above' | 'below';
@@ -17,7 +20,9 @@ export type PosEvent =
   | { kind: 'sell'; side: Side; usdc: bigint; shares: bigint }
   | { kind: 'redeem'; side: Side; usdc: bigint; shares: bigint }
   | { kind: 'merge'; amount: bigint }
-  | { kind: 'seed'; seedAbove: bigint; seedBelow: bigint; p0Bps: number };
+  | { kind: 'seed'; seedAbove: bigint; seedBelow: bigint; p0Bps: number }
+  /** delta: signed shares; sidePriceMicros: price of `side` (0..1) in millionths when the move was detected */
+  | { kind: 'transfer'; side: Side; delta: bigint; sidePriceMicros: bigint };
 
 export interface SidePosition {
   shares: bigint;
@@ -84,6 +89,20 @@ export function foldPositions(events: readonly PosEvent[]): WalletPosition {
         b.shares -= nb;
         b.cost -= cb;
         b.realized += proceedsB - cb;
+        break;
+      }
+      case 'transfer': {
+        const p = pos[ev.side];
+        p.touched = true;
+        if (ev.delta > 0n) {
+          p.shares += ev.delta;
+          p.cost += (ev.delta * ev.sidePriceMicros) / 1_000_000n;
+        } else if (ev.delta < 0n) {
+          const n = min(-ev.delta, p.shares);
+          const released = releaseCost(p, n);
+          p.shares -= n;
+          p.cost -= released;
+        }
         break;
       }
       case 'seed': {

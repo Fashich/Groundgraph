@@ -69,6 +69,7 @@ async function main(): Promise<void> {
         finalizeMs: cfg.INDEXER_FINALIZE_INTERVAL_SECS * 1000,
         tickMs: cfg.INDEXER_TICK_INTERVAL_SECS * 1000,
         heartbeatMs: 5000,
+        transferMs: cfg.INDEXER_TRANSFER_INTERVAL_SECS * 1000,
       },
       log,
       ac.signal,

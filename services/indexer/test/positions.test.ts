@@ -5,6 +5,21 @@ const buy = (side: 'above' | 'below', usdc: bigint, shares: bigint): PosEvent =>
 const sell = (side: 'above' | 'below', usdc: bigint, shares: bigint): PosEvent => ({ kind: 'sell', side, usdc, shares });
 
 describe('foldPositions', () => {
+  it('a transfer out releases cost without a realized result and a transfer in is carried at the side price', () => {
+    // bought 40 shares for 10, gave 10 away: 30 left at cost 7.5, nothing realized (a gift is not a sale)
+    const out = foldPositions([buy('above', 10_000_000n, 40_000_000n), { kind: 'transfer', side: 'above', delta: -10_000_000n, sidePriceMicros: 300_000n }]);
+    expect(out.above).toMatchObject({ shares: 30_000_000n, cost: 7_500_000n, realized: 0n, touched: true });
+    // the receiver never traded: 10 shares at the 0.30 side price
+    const inn = foldPositions([{ kind: 'transfer', side: 'above', delta: 10_000_000n, sidePriceMicros: 300_000n }]);
+    expect(inn.above).toMatchObject({ shares: 10_000_000n, cost: 3_000_000n, realized: 0n, touched: true });
+    // selling the received shares realizes against that carried cost
+    const sold = foldPositions([{ kind: 'transfer', side: 'below', delta: 10_000_000n, sidePriceMicros: 700_000n }, sell('below', 8_000_000n, 10_000_000n)]);
+    expect(sold.below).toMatchObject({ shares: 0n, cost: 0n, realized: 1_000_000n });
+    // a transfer out of more than is held (late events) never goes negative
+    const over = foldPositions([buy('below', 2_000_000n, 4_000_000n), { kind: 'transfer', side: 'below', delta: -9_000_000n, sidePriceMicros: 500_000n }]);
+    expect(over.below).toMatchObject({ shares: 0n, cost: 0n, realized: 0n });
+  });
+
   it('accumulates shares and cost on buys', () => {
     const p = foldPositions([buy('above', 10_000_000n, 40_000_000n), buy('above', 5_000_000n, 10_000_000n)]);
     expect(p.above).toMatchObject({ shares: 50_000_000n, cost: 15_000_000n, realized: 0n, touched: true });

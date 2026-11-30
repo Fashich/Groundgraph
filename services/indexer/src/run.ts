@@ -8,6 +8,8 @@ export interface LoopOptions {
   finalizeMs: number;
   tickMs: number;
   heartbeatMs: number;
+  /** share transfer check interval; 0 or absent turns it off */
+  transferMs?: number;
 }
 
 const LEADER_LOCK = 7_274_101;
@@ -75,6 +77,7 @@ export async function runLoops(ix: Indexer, o: LoopOptions, log: Logger, signal:
     every('reconcile', o.reconcileMs, signal, ix, () => ix.reconcile()),
     every('finalize', o.finalizeMs, signal, ix, () => ix.finalizePass()),
     every('ticks', o.tickMs, signal, ix, () => ix.snapshotTicks()),
+    ...(o.transferMs ? [every('transfers', o.transferMs, signal, ix, () => ix.reconcileTransfers())] : []),
     every('heartbeat', o.heartbeatMs, signal, ix, () => ix.heartbeat()),
   ]);
 }

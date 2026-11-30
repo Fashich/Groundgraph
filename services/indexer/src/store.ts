@@ -312,7 +312,7 @@ export async function applyTx(sql: Sql, tx: DecodedTx, o: ApplyOptions): Promise
 /* ------------------------------ derived tables ------------------------------ */
 
 interface EventRow {
-  kind: 'buy' | 'sell' | 'redeem' | 'merge' | 'seed';
+  kind: 'buy' | 'sell' | 'redeem' | 'merge' | 'seed' | 'transfer';
   side: Side | null;
   usdc: string;
   shares: string;
@@ -331,7 +331,9 @@ export async function rebuildPosition(t: Sql, wallet: string, marketId: string):
       UNION ALL SELECT 'merge', NULL::text, amount, amount, NULL::integer, slot, ts, tx_sig, ix_index FROM merges WHERE wallet = ${wallet} AND market_id = ${marketId}
       UNION ALL SELECT 'seed', NULL::text, seed_above, seed_below, p0_bps, slot, ts, tx_sig, ix_index FROM liquidity_events
         WHERE wallet = ${wallet} AND market_id = ${marketId} AND kind = 'create'
-    ) e ORDER BY slot, ts, tx_sig, ix_index`;
+      UNION ALL SELECT 'transfer', side, delta, price, NULL::integer, slot, ts, '', 0 FROM share_transfers
+        WHERE wallet = ${wallet} AND market_id = ${marketId}
+    ) e ORDER BY slot, (kind = 'transfer'), ts, tx_sig, ix_index`;
   const events: PosEvent[] = rows.map((r) => {
     switch (r.kind) {
       case 'buy':
@@ -342,6 +344,11 @@ export async function rebuildPosition(t: Sql, wallet: string, marketId: string):
         return { kind: 'merge', amount: numericToBigInt(r.usdc) };
       case 'seed':
         return { kind: 'seed', seedAbove: numericToBigInt(r.usdc), seedBelow: numericToBigInt(r.shares), p0Bps: r.p0Bps ?? 5000 };
+      case 'transfer': {
+        // the row stores the ABOVE price; a BELOW transfer is carried at its complement
+        const above = BigInt(Math.round(Number(r.shares) * 1_000_000));
+        return { kind: 'transfer', side: r.side as Side, delta: numericToBigInt(r.usdc), sidePriceMicros: r.side === 'above' ? above : 1_000_000n - above };
+      }
     }
   });
   const pos = foldPositions(events);
@@ -569,4 +576,112 @@ export async function snapshotTicks(sql: Sql, now: Date): Promise<number> {
   });
   const res = await sql`INSERT INTO market_ticks ${sql(values)} ON CONFLICT (market_id, ts) DO NOTHING`;
   return res.count;
+}
+
+/* ------------------------------ share transfers (transfers.ts) ------------------------------ */
+
+export interface TransferTarget {
+  id: string;
+  aboveMint: string;
+  belowMint: string;
+  /** ABOVE price of the pool, 0..1 */
+  priceAbove: number;
+}
+
+/** Markets whose outcome tokens are watched: open ones and ones resolved recently (holders may still move or redeem). */
+export async function listTransferTargets(sql: Sql, now: Date, resolvedWithinSecs: number): Promise<TransferTarget[]> {
+  const rows = await sql<{ id: string; aboveMint: string; belowMint: string; reserveAbove: string; reserveBelow: string }[]>`
+    SELECT id, above_mint, below_mint, reserve_above, reserve_below FROM markets
+    WHERE status = 'open' OR updated_at > ${new Date(now.getTime() - resolvedWithinSecs * 1000)}
+    ORDER BY id LIMIT 500`;
+  return rows.map((r) => {
+    const ra = numericToBigInt(r.reserveAbove);
+    const rb = numericToBigInt(r.reserveBelow);
+    const total = ra + rb;
+    return { id: r.id, aboveMint: r.aboveMint, belowMint: r.belowMint, priceAbove: total === 0n ? 0.5 : Number((rb * 1_000_000n) / total) / 1_000_000 };
+  });
+}
+
+export async function addOutcomeAccounts(sql: Sql, rows: { address: string; marketId: string; side: Side }[]): Promise<number> {
+  if (rows.length === 0) return 0;
+  const res = await sql`INSERT INTO outcome_token_accounts ${sql(rows.map((r) => ({ address: r.address, market_id: r.marketId, side: r.side })))}
+    ON CONFLICT (address) DO NOTHING`;
+  return res.count;
+}
+
+export async function listOutcomeAccounts(sql: Sql, marketIds: string[]): Promise<{ address: string; marketId: string; side: Side }[]> {
+  if (marketIds.length === 0) return [];
+  return sql<{ address: string; marketId: string; side: Side }[]>`SELECT address, market_id, side FROM outcome_token_accounts
+    WHERE market_id IN ${sql(marketIds)} ORDER BY address`;
+}
+
+/** Shares per wallet and side implied by the program events (and earlier transfers) up to and including `slot`. */
+export async function sharesAtSlot(t: Sql, marketId: string, slot: number): Promise<Map<string, Record<Side, bigint>>> {
+  const rows = await t<{ wallet: string; side: Side; shares: string }[]>`
+    SELECT wallet, side, SUM(d)::text AS shares FROM (
+      SELECT wallet, side, CASE WHEN direction = 'buy' THEN shares ELSE -shares END AS d FROM trades WHERE market_id = ${marketId} AND slot <= ${slot}
+      UNION ALL SELECT wallet, side, -shares FROM redemptions WHERE market_id = ${marketId} AND slot <= ${slot}
+      UNION ALL SELECT wallet, s.side, -amount FROM merges, (VALUES ('above'), ('below')) AS s(side) WHERE market_id = ${marketId} AND slot <= ${slot}
+      UNION ALL SELECT wallet, 'above', seed_above FROM liquidity_events WHERE market_id = ${marketId} AND kind = 'create' AND slot <= ${slot}
+      UNION ALL SELECT wallet, 'below', seed_below FROM liquidity_events WHERE market_id = ${marketId} AND kind = 'create' AND slot <= ${slot}
+      UNION ALL SELECT wallet, side, delta FROM share_transfers WHERE market_id = ${marketId} AND slot <= ${slot}
+    ) e GROUP BY wallet, side`;
+  const out = new Map<string, Record<Side, bigint>>();
+  for (const r of rows) {
+    const e = out.get(r.wallet) ?? { above: 0n, below: 0n };
+    e[r.side] = numericToBigInt(r.shares);
+    out.set(r.wallet, e);
+  }
+  return out;
+}
+
+export interface BalanceRead {
+  address: string;
+  side: Side;
+  /** null when the account no longer exists (closed) */
+  owner: string | null;
+  amount: bigint;
+}
+
+/**
+ * Record the difference between what each owner holds (token balances read at `slot`) and what the events up to that
+ * slot add up to as share_transfers rows, then rebuild the affected positions. Re-running for the same slot is a no-op.
+ * Returns the rows written.
+ */
+export async function applyBalanceSnapshot(sql: Sql, market: TransferTarget, reads: BalanceRead[], slot: number): Promise<{ wallet: string; side: Side; delta: bigint }[]> {
+  const written: { wallet: string; side: Side; delta: bigint }[] = [];
+  await sql.begin(async (t0) => {
+    const t = t0 as unknown as Sql;
+    await t`SELECT 1 FROM markets WHERE id = ${market.id} FOR UPDATE`;
+    for (const r of reads) {
+      await t`UPDATE outcome_token_accounts SET owner = ${r.owner}, amount = ${r.amount.toString()}, read_slot = ${slot}
+        WHERE address = ${r.address} AND (read_slot IS NULL OR read_slot <= ${slot})`;
+    }
+    const held = new Map<string, Record<Side, bigint>>();
+    for (const r of reads) {
+      // the pool never holds outcome tokens; an account owned by the market itself would not be a user position
+      if (!r.owner || r.owner === market.id) continue;
+      const e = held.get(r.owner) ?? { above: 0n, below: 0n };
+      e[r.side] += r.amount;
+      held.set(r.owner, e);
+    }
+    const expected = await sharesAtSlot(t, market.id, slot);
+    const wallets = new Set([...held.keys(), ...expected.keys()]);
+    const touched = new Set<string>();
+    for (const wallet of [...wallets].sort()) {
+      for (const side of ['above', 'below'] as const) {
+        const delta = (held.get(wallet)?.[side] ?? 0n) - (expected.get(wallet)?.[side] ?? 0n);
+        if (delta === 0n) continue;
+        const res = await t`INSERT INTO share_transfers (wallet, market_id, side, delta, price, slot)
+          VALUES (${wallet}, ${market.id}, ${side}, ${delta.toString()}, ${market.priceAbove.toFixed(6)}, ${slot})
+          ON CONFLICT (wallet, market_id, side, slot) DO NOTHING`;
+        if (res.count > 0) {
+          written.push({ wallet, side, delta });
+          touched.add(wallet);
+        }
+      }
+    }
+    for (const wallet of touched) await rebuildPosition(t, wallet, market.id);
+  });
+  return written;
 }

@@ -15,6 +15,11 @@ export const indexerEnvShape = {
   INDEXER_FINALIZE_INTERVAL_SECS: intEnv(20, 5, 3600),
   /** Seconds between market_ticks snapshots of open markets. */
   INDEXER_TICK_INTERVAL_SECS: intEnv(60, 10, 3600),
+  /**
+   * Seconds between checks for outcome shares moved by plain token transfers (one getSignaturesForAddress per outcome
+   * mint plus one getMultipleAccounts per 100 token accounts). 0 turns the check off.
+   */
+  INDEXER_TRANSFER_INTERVAL_SECS: intEnv(300, 0, 86_400),
   /** On a fresh database, walk the full program history backwards in the background. */
   INDEXER_BACKFILL_ON_START: boolEnv(true),
   /** Open a websocket logsSubscribe to wake the poller early. Defaults to on when HELIUS_API_KEY or RPC_WS_URL is set. */
