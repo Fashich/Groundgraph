@@ -21,12 +21,11 @@ id.json
 Thumbs.db
 .vercel/
 .keys/
-# Not part of the project: design handoff, build prompts, local notes
+# Not part of the project: design handoff, local notes
 groundgraph_mvp_handoff/
 Groundgraph prototype*
 _local/
 *progress-notes*
-CLAUDE_CODE_PROMPT.md
 scripts/.bootstrap-state.json
 dump.rdb
 
