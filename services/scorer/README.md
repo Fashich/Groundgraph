@@ -14,9 +14,10 @@ What it produces, per run:
 | Per-market radar (P ABOVE, interval, edge, flagged wallets) | `market_radar` | one row per market per minute, thinned to hourly after 48 h |
 | Mirror of positions used by the radar | `scored_positions` | `usdc` in base units, `entry_price` is the ABOVE price |
 | Nightly backtest | `track_record_runs`, `track_record_rows` | virtual markets, ids like `vm:SOL:<ts>` |
-| Model, calibrator, state, model card text | `indexer_state` | keys `scorer:model:*`, `scorer:calibrator:*`, `scorer:meta:*`, `scorer:model_card:*` |
+| Model monitor: live radar calibration on settled markets, feature drift | `model_monitor` (migration `0005_model_monitor.sql`) | one row per window (30 and 90 days) per night, kept 365 days; the keeper exports the latest rows to Prometheus |
+| Model, calibrator, state, model card text | `indexer_state` | keys `scorer:model:*`, `scorer:calibrator:*`, `scorer:meta:*`, `scorer:model_card:*`, `scorer:drift_ref:*` (feature bins of the test population), `scorer:drift:*` (latest PSI) |
 
-No schema changes are needed. The model card of the last synthetic run is in `MODEL_CARD.md`.
+Every other table comes from the canonical schema. The model card of the last synthetic run is in `MODEL_CARD.md`.
 
 ## Status, stated plainly
 
@@ -84,6 +85,7 @@ python -m scorer loop --source helius
 python -m scorer train --source synthetic        # train + backtest + write model, track record and MODEL_CARD.md
 python -m scorer radar --source synthetic        # refresh the radar of every open market (the per-minute job)
 python -m scorer track-record --source synthetic # nightly backtest with the stored model
+python -m scorer monitor                         # live calibration on settled markets + feature drift (the nightly job)
 ```
 
 `run --once` is an alias of `run-once`. `--now 2026-10-12T12:30:00Z` pins the clock for reproducible runs.
@@ -97,6 +99,7 @@ python -m scorer track-record --source synthetic # nightly backtest with the sto
 | features, scores, clusters, layout | `FULL_RUN_INTERVAL_S` | 1 hour |
 | retrain GraphSAGE and head | `RETRAIN_INTERVAL_S` | 7 days |
 | track record | `TRACK_RECORD_INTERVAL_S` | 24 hours |
+| model monitor (every source, `onchain` included) | `TRACK_RECORD_INTERVAL_S` | 24 hours |
 
 Last-run timestamps live in `indexer_state` (`scorer:meta:<label>`), so a container restart does not retrain
 or re-run a batch that is not due. Runs are guarded by Postgres advisory locks, so two replicas do not collide, and
@@ -160,7 +163,8 @@ Everything else runs without a database or network.
 | `test_clusters.py` | Louvain determinism with a fixed seed (also across processes with different `PYTHONHASHSEED`), sybil rules, layout |
 | `test_sybil_robustness.py` | manipulation: clones never buy more influence than one wallet with the same capital, clones alone never make a market ready, live and backtest merge clusters alike, known gap (3 hop funding) |
 | `test_pipeline.py` | calibration, ECE, bootstrap, track record on a small world, reproducible training |
-| `test_db.py` | real Postgres: upserts, idempotency, hidden wallets, API shaped rows |
+| `test_db.py` | real Postgres: upserts, idempotency, hidden wallets, API shaped rows, drift measured on every full run |
+| `test_monitor.py` | PSI (ties, small samples, injected shift), live calibration windows and coverage, the bootstrap alert condition, the T-24h radar and pool price read from Postgres |
 | `test_helius.py` | Helius parsers, retries, request and credit budgets, refresh, resume, probe, Pyth shim, all with mocked HTTP |
 | `test_candles.py` | Coinbase, Binance and OKX candle parsers, provider fallback, JUP never priced from Coinbase |
 | `test_synthetic_cli.py` | synthetic source, CLI refusal outside DEMO_MODE, loop with a fake clock, lint (no em dash, no banned terms, no secrets) |
@@ -204,4 +208,7 @@ The image is CPU only, runs as a non-root user and has a database healthcheck.
   synthetic wallet's `volumeUsd` in `/wallets/:addr` is 0 unless it holds a position in a current market.
 * Open-market positions in the demo are seeded from the market id, so they are self-consistent but not informative.
 * ECE is imprecise when most backtest prices are near 0 or 1.
+* Live calibration needs settled Groundgraph markets whose radar was ready 24 hours before settlement. Until about 20
+  of them exist in a window, `model_monitor` reports coverage and point values but no interval, and the
+  RadarWorseThanMarket alert cannot fire.
 * Funding source on real data is the first inbound SOL transfer inside the window, not necessarily the true funder.

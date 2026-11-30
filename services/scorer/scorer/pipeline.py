@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 import psycopg
 
-from . import store
+from . import monitor, store
 from .clusters import community_stats, louvain_communities, merge_small, name_communities, stabilize_ids, sybil_assignments
 from .config import DAY, HOUR, SOURCE_LABEL, TRACK_LABEL, Params, Settings
 from .dataset import Dataset
@@ -98,6 +98,9 @@ def train_and_backtest(conn: psycopg.Connection, ds: Dataset, params: Params, so
     if write:
         save_bundle(conn, tr.bundle)
         store.save_state(conn, f"scorer:calibrator:{label}", track.calibrator.to_json())
+        # drift reference: the held out test population the reported metrics were measured on
+        store.save_state(conn, f"scorer:drift_ref:{label}",
+                         monitor.drift_reference((s.ft for s in tr.test_snaps.values()), tr.bundle.version, now))
         update_meta(conn, label, last_train_ts=now, model_version=tr.bundle.version, calibrator=track.calibrator.ident())
         run_id = store.write_track_record(conn, track, TRACK_LABEL[source], tr.bundle.version, now)
         update_meta(conn, label, last_track_ts=now)
@@ -203,6 +206,27 @@ def radar_refresh(conn: psycopg.Connection, settings: Settings, params: Params, 
     return rows
 
 
+# --------------------------------------------------------------------------- monitoring
+def monitor_label(settings: Settings) -> str:
+    """The wallet data label behind the radar that users see (the same choice as radar_refresh)."""
+    return "demo-synthetic" if settings.demo_mode else "helius-mainnet"
+
+
+def monitor_job(conn: psycopg.Connection, settings: Settings, params: Params, now: float) -> list[dict]:
+    """Nightly job: live radar calibration over each rolling window plus the latest drift measurement, appended to
+    model_monitor (monitor.py)."""
+    label = monitor_label(settings)
+    radar_sources = ["demo-synthetic", "onchain"] if settings.demo_mode else ["onchain"]
+    settled = store.read_settled_radar(conn, now - max(monitor.WINDOWS_DAYS) * DAY, now, radar_sources)
+    drift = store.load_state(conn, f"scorer:drift:{label}")
+    meta = load_meta(conn, label)
+    rows = monitor.monitor_rows(settled, drift, now, params.seed)
+    store.write_monitor(conn, rows, label, meta.get("model_version", "heuristic-v0"), now)
+    update_meta(conn, label, last_monitor_ts=now)
+    conn.commit()
+    return rows
+
+
 # --------------------------------------------------------------------------- full run
 def _synthetic_edge_rows(ds: Dataset, since_ts: float) -> list[tuple]:
     out = []
@@ -235,6 +259,8 @@ def run_full(conn: psycopg.Connection, settings: Settings, params: Params, sourc
 
     snap = build_snapshot(ds, as_of, params, with_labels=False)
     ft = snap.ft
+    ref = store.load_state(conn, f"scorer:drift_ref:{label}")
+    drift = monitor.measure_drift(ref if ref and ref.get("model_version") == bundle.version else None, ft, as_of)
     sc = score_snapshot(bundle, snap, params)
     n = ft.wallets.size
 
@@ -292,6 +318,7 @@ def run_full(conn: psycopg.Connection, settings: Settings, params: Params, sourc
         store.replace_scored_positions(conn, label, [m.id for m in open_markets], rows)
         summary["demo_positions"] = len(rows)
     store.prune_history(conn, now)
+    store.save_state(conn, f"scorer:drift:{label}", drift)
     update_meta(conn, label, last_full_run_ts=now, model_version=bundle.version)
     conn.commit()
 
@@ -301,7 +328,7 @@ def run_full(conn: psycopg.Connection, settings: Settings, params: Params, sourc
     summary.update(
         model_version=bundle.version, scored=len(score_rows), flagged=int(sc.smart.sum()), top=int(sc.top.sum()),
         clusters=len(set(cluster_id.tolist())), sybil_wallets=len(syb), sybil_clusters=len(set(syb.values())),
-        layout=len(layout_rows), radar_rows=len(radar_rows),
+        layout=len(layout_rows), radar_rows=len(radar_rows), psi_max=drift["psi_max"],
     )
 
     if with_track:

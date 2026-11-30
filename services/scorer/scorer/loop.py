@@ -1,4 +1,5 @@
-"""Long running scheduler (docker entrypoint): radar every minute, full run hourly, retrain weekly, track record nightly."""
+"""Long running scheduler (docker entrypoint): radar every minute, full run hourly, retrain weekly, track record and
+model monitor nightly."""
 
 from __future__ import annotations
 
@@ -35,6 +36,7 @@ def run_loop(
     executed: list[str] = []
     conn: psycopg.Connection | None = None
     next_radar = 0.0
+    next_monitor_try = 0.0
     ticks = 0
     while not should_stop() and (max_ticks is None or ticks < max_ticks):
         ticks += 1
@@ -59,6 +61,21 @@ def run_loop(
                         res = pipeline.track_record_only(conn, settings, params, source, now)
                         executed.append("track")
                         log.info("track record: %d markets", res.n_markets)
+            mlabel = pipeline.monitor_label(settings)
+            if now >= next_monitor_try and now - float(pipeline.load_meta(conn, mlabel).get("last_monitor_ts", 0.0)) >= settings.track_record_interval_s:
+                # monitoring must never hold up the radar: a failure (for example model_monitor not migrated yet) is
+                # logged and retried an hour later, and the tick carries on
+                try:
+                    with store.advisory_lock(conn, f"monitor:{mlabel}") as got:
+                        if got:
+                            rows = pipeline.monitor_job(conn, settings, params, now)
+                            executed.append("monitor")
+                            log.info("model monitor: %s", [(r["window_days"], r["n_ready"], r["brier_radar"], r["psi_max"]) for r in rows])
+                except Exception:
+                    log.exception("model monitor failed, retrying in an hour")
+                    executed.append("monitor-error")
+                    next_monitor_try = now + 3600.0
+                    conn.rollback()
             if now >= next_radar:
                 with store.advisory_lock(conn, f"radar:{label}") as got:
                     if got:

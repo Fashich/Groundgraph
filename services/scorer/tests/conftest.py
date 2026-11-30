@@ -63,7 +63,7 @@ def db_url() -> str:
 
 
 # indexer_state keeps the trained model between tests (training is the slow part); job bookkeeping is reset below
-TABLES = ("market_radar, scored_positions, wallet_scores, wallet_features, graph_layout, wallet_edges, wallets, "
+TABLES = ("model_monitor, market_radar, scored_positions, wallet_scores, wallet_features, graph_layout, wallet_edges, wallets, "
           "track_record_rows, track_record_runs, trades, positions, market_ticks, markets")
 
 

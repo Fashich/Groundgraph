@@ -1,6 +1,7 @@
 import type { MarketRow } from '@groundgraph/db';
 import { assetBySymbol, fairValueClose, listAssetFeeds, resetProviderSkips, RK, SECONDS_PER_YEAR, type OraclePriceService, type OracleSnapshot, type PriceReading } from '@groundgraph/svc-core';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import type { prom } from '@groundgraph/svc-core';
 import { fairValueFor, FairValueLoop } from '../src/fairvalue';
 import { housekeeping } from '../src/housekeeping';
 import { OracleLoop } from '../src/oracle';
@@ -339,5 +340,46 @@ describe('housekeeping', () => {
     await h.sql`UPDATE flag_disputes SET status = 'kept', note = 'checked', resolved_at = now() WHERE wallet = 'w2'`;
     await housekeeping({ ...base(), poster: new FakePoster(), alerter, checkBalance: false });
     expect(alerter.sent.map((a) => a.title)).toContain('resolved: dispute review');
+  });
+
+  it("exports the latest model monitor rows of the newest data source and drops values that are no longer measured", async () => {
+    await h.sql`DELETE FROM model_monitor`;
+    const gauge = async (g: prom.Gauge) => (await g.get()).values.map((v) => ({ ...v.labels, value: v.value }));
+    const run = () => housekeeping({ ...base(), poster: new FakePoster(), alerter: memAlerter(), checkBalance: false });
+    expect((await run()).modelMonitorSource).toBeNull();
+    expect(await gauge(h.metrics.model.timestamp)).toEqual([]);
+
+    const day1 = new Date('2027-01-13T02:00:00Z');
+    const day2 = new Date('2027-01-14T02:00:00Z');
+    // an old demo row (before the switch to Helius data), then two nightly runs on helius-mainnet
+    await h.sql`INSERT INTO model_monitor (run_at, data_source, model_version, window_days, n_settled, n_ready, brier_radar, psi, psi_max)
+      VALUES ('2027-01-01T02:00:00Z', 'demo-synthetic', 'v0', 7, 50, 40, 0.3, '{"hit_rate": 0.9}', 0.9)`;
+    await h.sql`INSERT INTO model_monitor (run_at, data_source, model_version, window_days, n_settled, n_ready, brier_radar, brier_market,
+        ece_radar, ece_market, brier_diff_ci, psi, psi_max, drift_n) VALUES
+      (${day1}, 'helius-mainnet', 'v1', 30, 25, 22, 0.21, 0.2, 0.05, 0.04, '[0.001, 0.02]', '{"hit_rate": 0.3}', 0.3, 90),
+      (${day2}, 'helius-mainnet', 'v1', 30, 26, 21, 0.19, 0.2, 0.06, 0.05, '[-0.01, 0.005]', '{"hit_rate": 0.12, "entry_timing": 0.05}', 0.12, 95),
+      (${day2}, 'helius-mainnet', 'v1', 90, 40, 12, 0.18, 0.22, null, null, null, '{"hit_rate": 0.12, "entry_timing": 0.05}', 0.12, 95)`;
+    expect((await run()).modelMonitorSource).toBe('helius-mainnet');
+    const source = 'helius-mainnet';
+    expect(await gauge(h.metrics.model.brierDiffLow)).toEqual([{ source, window: '30d', value: -0.01 }]); // day2 row; 90d has fewer than 20 markets
+    expect(await gauge(h.metrics.model.brier)).toEqual(
+      expect.arrayContaining([
+        { source, window: '30d', model: 'radar', value: 0.19 },
+        { source, window: '30d', model: 'market', value: 0.2 },
+        { source, window: '90d', model: 'radar', value: 0.18 },
+      ]),
+    );
+    expect(await gauge(h.metrics.model.ece)).toHaveLength(2); // the 90 day ECE was not measured
+    expect(await gauge(h.metrics.model.markets)).toContainEqual({ source, window: '90d', kind: 'ready', value: 12 });
+    expect(await gauge(h.metrics.model.psiMax)).toEqual([{ source, value: 0.12 }]); // never the old demo 0.9
+    expect(await gauge(h.metrics.model.psi)).toEqual(expect.arrayContaining([{ source, feature: 'entry_timing', value: 0.05 }]));
+    expect(await gauge(h.metrics.model.timestamp)).toEqual([{ source, value: day2.getTime() / 1000 }]);
+
+    // the next night the interval can no longer be computed: the gauge disappears instead of keeping -0.01
+    await h.sql`INSERT INTO model_monitor (run_at, data_source, model_version, window_days, n_settled, n_ready, psi)
+      VALUES ('2027-01-15T02:00:00Z', 'helius-mainnet', 'v2', 30, 5, 3, '{}')`;
+    await run();
+    expect(await gauge(h.metrics.model.brierDiffLow)).toEqual([]);
+    expect(await gauge(h.metrics.model.psiMax)).toEqual([]);
   });
 });

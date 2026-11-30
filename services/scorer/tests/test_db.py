@@ -336,3 +336,18 @@ def test_prune_history_keeps_hourly_then_daily_then_drops_old_rows_but_never_a_w
             ("a", round(now - 1 * 3600)),
             ("b", round(now - 500 * day - 12 * 3600)),
         ], table
+
+
+def test_full_run_measures_feature_drift_against_the_trained_model(ran):
+    """Training stores the held out feature distribution; every full run measures PSI of its snapshot against it."""
+    db, s, summary = ran
+    label = "demo-synthetic"
+    ref = store.load_state(db, f"scorer:drift_ref:{label}")
+    drift = store.load_state(db, f"scorer:drift:{label}")
+    db.commit()
+    version = pipeline.load_meta(db, label)["model_version"]
+    assert ref["model_version"] == version and ref["n"] > 0 and "entry_timing" in ref["features"]
+    assert drift["model_version"] == version and drift["n"] > 0 and set(drift["psi"]) <= set(ref["features"])
+    assert summary["psi_max"] == drift["psi_max"] and drift["psi_max"] is not None
+    # same synthetic world, a few weeks after the test period: some movement, nowhere near a regime change
+    assert 0.0 <= drift["psi_max"] < 0.25

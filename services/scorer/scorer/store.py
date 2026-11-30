@@ -369,3 +369,50 @@ def read_sol_counterparties(conn: psycopg.Connection, wallet: str, data_source: 
             {"w": wallet, "ds": data_source, "n": limit},
         )
         return [r[0] for r in cur.fetchall()]
+
+
+# --------------------------------------------------------------------------- model monitoring (monitor.py)
+def read_settled_radar(conn: psycopg.Connection, since: float, until: float, radar_sources: Sequence[str]) -> list:
+    """Markets settled in (since, until]: outcome, the last radar row in the hour ending 24 hours before settlement
+    (the radar is thinned to one row per hour after 48 hours, so that row survives) and the last pool price at or
+    before the same moment. Voided markets have no outcome and are left out."""
+    from .monitor import SettledRadar
+
+    with conn.cursor() as cur:
+        cur.execute(
+            """SELECT m.id, m.settle_ts, m.outcome, r.p_above, r.state, t.price_above
+                 FROM markets m
+                 LEFT JOIN LATERAL (
+                   SELECT r.p_above, r.state FROM market_radar r
+                    WHERE r.market_id = m.id AND r.data_source = ANY(%(src)s)
+                      AND r.ts <= m.settle_ts - interval '24 hours' AND r.ts > m.settle_ts - interval '25 hours'
+                    ORDER BY r.ts DESC LIMIT 1) r ON true
+                 LEFT JOIN LATERAL (
+                   SELECT t.price_above FROM market_ticks t
+                    WHERE t.market_id = m.id AND t.ts <= m.settle_ts - interval '24 hours'
+                    ORDER BY t.ts DESC LIMIT 1) t ON true
+                WHERE m.status = 'settled' AND m.outcome IS NOT NULL AND m.settle_ts > %(lo)s AND m.settle_ts <= %(hi)s
+                ORDER BY m.settle_ts, m.id""",
+            {"src": list(radar_sources), "lo": dt(since), "hi": dt(until)},
+        )
+        return [
+            SettledRadar(mid, ts_of(sts), 1 if outcome == "above" else 0, None if p is None else float(p), state,
+                         None if mp is None else float(mp))
+            for mid, sts, outcome, p, state, mp in cur.fetchall()
+        ]
+
+
+def write_monitor(conn: psycopg.Connection, rows: Sequence[dict], data_source: str, model_version: str, run_at: float,
+                  keep_days: float = 365.0) -> None:
+    """Append one model_monitor row per window and drop rows older than keep_days."""
+    with conn.cursor() as cur:
+        cur.executemany(
+            """INSERT INTO model_monitor(run_at, data_source, model_version, window_days, n_settled, n_ready, brier_radar,
+                 brier_market, ece_radar, ece_market, brier_diff_ci, calibration, drift_as_of, psi, psi_max, drift_n)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+            [(dt(run_at), data_source, model_version, r["window_days"], r["n_settled"], r["n_ready"], r["brier_radar"],
+              r["brier_market"], r["ece_radar"], r["ece_market"], None if r["brier_diff_ci"] is None else Jsonb(r["brier_diff_ci"]),
+              Jsonb(r["calibration"]), None if r["drift_as_of"] is None else dt(r["drift_as_of"]), Jsonb(r["psi"]),
+              r["psi_max"], r["drift_n"]) for r in rows],
+        )
+        cur.execute("DELETE FROM model_monitor WHERE run_at < %s", (dt(run_at - keep_days * 86400.0),))

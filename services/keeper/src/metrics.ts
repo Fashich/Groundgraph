@@ -22,6 +22,17 @@ export function createKeeperMetrics(registry: prom.Registry) {
     sanctionedAddresses: gauge('gg_keeper_sanctioned_addresses', 'Solana addresses on the OFAC SDN list after the last refresh'),
     sanctionsPublished: gauge('gg_keeper_sanctions_published_timestamp_seconds', 'Publish date of the OFAC SDN list loaded by the last refresh'),
     sanctionsRefreshed: gauge('gg_keeper_sanctions_refreshed_timestamp_seconds', 'Unix time the stored OFAC SDN list was last refreshed (read from the database, so it survives restarts)'),
+    /** model monitoring, read from model_monitor (written by the scorer) in the housekeeping loop: see model-monitor.ts */
+    model: {
+      brier: gauge('gg_model_brier', 'Brier score 24h before settlement on settled markets where the radar was ready, for the radar and the pool price', ['source', 'window', 'model']),
+      ece: gauge('gg_model_ece', 'Expected calibration error (10 bins) on the same markets as gg_model_brier', ['source', 'window', 'model']),
+      markets: gauge('gg_model_markets', 'Markets settled in the window, and those with a ready radar 24h before settlement', ['source', 'window', 'kind']),
+      brierDiffLow: gauge('gg_model_brier_diff_ci_low', 'Lower end of the 95% bootstrap interval of Brier radar minus Brier pool (absent below 20 markets)', ['source', 'window']),
+      brierDiffHigh: gauge('gg_model_brier_diff_ci_high', 'Upper end of the 95% bootstrap interval of Brier radar minus Brier pool (absent below 20 markets)', ['source', 'window']),
+      psi: gauge('gg_model_feature_psi', 'Population stability index of a head feature against the test population of the model in use', ['source', 'feature']),
+      psiMax: gauge('gg_model_feature_psi_max', 'Largest gg_model_feature_psi', ['source']),
+      timestamp: gauge('gg_model_monitor_timestamp_seconds', 'Unix time of the latest model_monitor run', ['source']),
+    },
     loopSeconds: new prom.Histogram({
       name: 'gg_keeper_loop_duration_seconds',
       help: 'Duration of one loop iteration',

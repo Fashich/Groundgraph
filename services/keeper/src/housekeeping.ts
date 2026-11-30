@@ -2,6 +2,7 @@ import type { Sql } from '@groundgraph/db';
 import type { Logger } from '@groundgraph/svc-core';
 import type { Alerter } from './alerts';
 import type { KeeperMetrics } from './metrics';
+import { exportModelMonitor } from './model-monitor';
 import type { Poster } from './poster';
 
 export interface HousekeepingDeps {
@@ -28,9 +29,12 @@ export interface HousekeepingResult {
   disputeRows: number;
   activityRows: number;
   openDisputes: number;
+  /** wallet data source whose model_monitor rows were exported, null before the scorer's first nightly run */
+  modelMonitorSource: string | null;
 }
 
-/** Prunes high-volume history and expired records, watches the keeper wallet balance and the dispute review deadline. */
+/** Prunes high-volume history and expired records, watches the keeper wallet balance and the dispute review deadline,
+ * and exports the scorer's model monitor to Prometheus. */
 export async function housekeeping(d: HousekeepingDeps): Promise<HousekeepingResult> {
   const now = d.now().getTime();
   const oracleCutoff = new Date(now - d.oracleRetentionDays * 86_400_000);
@@ -43,6 +47,12 @@ export async function housekeeping(d: HousekeepingDeps): Promise<HousekeepingRes
   const disp = await d.sql`DELETE FROM flag_disputes WHERE status <> 'open' AND resolved_at < ${recordCutoff}`;
   const act = await d.sql`DELETE FROM user_activity WHERE ts < ${recordCutoff}`;
   const openDisputes = await checkDisputes(d, now);
+  let modelMonitorSource: string | null = null;
+  try {
+    modelMonitorSource = (await exportModelMonitor(d.sql, d.metrics)).source;
+  } catch (err) {
+    d.log.warn({ err: (err as Error).message }, 'model monitor export failed');
+  }
   let balance: bigint | null = null;
   if (d.checkBalance) {
     try {
@@ -68,7 +78,7 @@ export async function housekeeping(d: HousekeepingDeps): Promise<HousekeepingRes
   if (o.count + f.count + disp.count + act.count > 0) {
     d.log.info({ oracleRows: o.count, fairValueRows: f.count, disputeRows: disp.count, activityRows: act.count }, 'housekeeping pruned old rows');
   }
-  return { oracleRows: o.count, fairValueRows: f.count, balanceLamports: balance, disputeRows: disp.count, activityRows: act.count, openDisputes };
+  return { oracleRows: o.count, fairValueRows: f.count, balanceLamports: balance, disputeRows: disp.count, activityRows: act.count, openDisputes, modelMonitorSource };
 }
 
 /** Counts open disputes and alerts while any of them is older than disputeAlertDays, so the 14 day promise is kept. */

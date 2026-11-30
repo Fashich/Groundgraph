@@ -123,7 +123,7 @@ class FakeConn:
         self.closed = True
 
 
-def run_fake_loop(monkeypatch, source, ticks, interval_overrides=None, have_model=True, failing=None):
+def run_fake_loop(monkeypatch, source, ticks, interval_overrides=None, have_model=True, failing=None, monitor=None):
     state = {"meta": {}, "bundle": object() if have_model else None}
     jobs = []
     t = {"now": 1_000_000.0}
@@ -156,8 +156,14 @@ def run_fake_loop(monkeypatch, source, ticks, interval_overrides=None, have_mode
         jobs.append(("radar", now, None))
         return []
 
+    def fake_monitor(conn, settings, params, now):
+        jobs.append(("monitor", now, None))
+        state["meta"]["last_monitor_ts"] = now
+        return []
+
     monkeypatch.setattr(pipeline, "run_full", fake_run_full)
     monkeypatch.setattr(pipeline, "track_record_only", fake_track)
+    monkeypatch.setattr(pipeline, "monitor_job", monitor or fake_monitor)
     monkeypatch.setattr(pipeline, "radar_refresh", fake_radar)
     monkeypatch.setattr(pipeline, "load_meta", lambda conn, label: state["meta"])
     monkeypatch.setattr(pipeline, "load_bundle", lambda conn, label: state["bundle"])
@@ -194,13 +200,27 @@ def test_loop_runs_radar_every_minute_and_the_full_run_every_hour(monkeypatch):
 def test_loop_retrains_weekly_and_runs_the_track_record_nightly(monkeypatch):
     executed, jobs, sleeps, t = run_fake_loop(monkeypatch, "synthetic", ticks=3, interval_overrides={"RADAR_INTERVAL_S": "86400", "FULL_RUN_INTERVAL_S": "86400", "RETRAIN_INTERVAL_S": "172800", "TRACK_RECORD_INTERVAL_S": "86400"})
     # ticks at day 0, 1, 2 (the radar interval sets the cadence): train, full, train again after 2 days
-    assert [j[0] for j in jobs if j[0] != "radar"] == ["train+full", "full", "train+full"]
-    assert all(j[2] for j in jobs if j[0] != "radar")
+    assert [j[0] for j in jobs if j[0] not in ("radar", "monitor")] == ["train+full", "full", "train+full"]
+    assert all(j[2] for j in jobs if j[0] not in ("radar", "monitor"))
+    assert [j[1] - jobs[0][1] for j in jobs if j[0] == "monitor"] == [0.0, 86400.0, 172800.0]  # the model monitor runs nightly
 
 
 def test_onchain_loop_only_refreshes_the_radar(monkeypatch):
     executed, jobs, sleeps, t = run_fake_loop(monkeypatch, "onchain", ticks=5)
-    assert {j[0] for j in jobs} == {"radar"} and len(jobs) == 5
+    # no wallet dataset to score, but the radar users see is still monitored (once a day)
+    assert [j[0] for j in jobs] == ["monitor"] + ["radar"] * 5
+
+
+def test_a_failing_model_monitor_never_holds_up_the_radar(monkeypatch):
+    calls = []
+
+    def boom(conn, settings, params, now):
+        calls.append(now)
+        raise RuntimeError('relation "model_monitor" does not exist')
+
+    executed, jobs, sleeps, t = run_fake_loop(monkeypatch, "onchain", ticks=70, monitor=boom)
+    assert executed.count("radar") == 70 and "error" not in executed  # every tick still refreshes the radar
+    assert executed.count("monitor-error") == 2 and calls[1] - calls[0] == 3600.0  # retried an hour later, not every minute
 
 
 def test_loop_survives_a_failing_tick_and_keeps_going(monkeypatch):
@@ -211,7 +231,7 @@ def test_loop_survives_a_failing_tick_and_keeps_going(monkeypatch):
 def test_loop_stops_on_request(monkeypatch):
     flag = {"stop": False}
     monkeypatch.setattr(pipeline, "radar_refresh", lambda *a, **k: flag.update(stop=True) or [])
-    monkeypatch.setattr(pipeline, "load_meta", lambda conn, label: {})
+    monkeypatch.setattr(pipeline, "load_meta", lambda conn, label: {"last_monitor_ts": 5.0})
     monkeypatch.setattr(pipeline, "load_bundle", lambda conn, label: object())
     import contextlib
 

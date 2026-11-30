@@ -1,6 +1,6 @@
 /**
  * Drizzle schema. Mirrors packages/db/migrations/*.sql 1:1 (0001_init.sql + 0002_services.sql + 0002_services_indexer.sql
- * + 0003_sanctions.sql + 0004_disputes.sql).
+ * + 0003_sanctions.sql + 0004_disputes.sql + 0005_model_monitor.sql).
  * The SQL files are the source of truth; update this file whenever a migration changes a table.
  * numeric columns are strings in JS (never lose precision), timestamptz are Date.
  */
@@ -517,6 +517,31 @@ export const sanctionedAddresses = pgTable('sanctioned_addresses', {
   updatedAt: tstz('updated_at').notNull().default(sql`now()`),
 });
 
+/** 0005 */
+export const modelMonitor = pgTable(
+  'model_monitor',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    runAt: tstz('run_at').notNull().default(sql`now()`),
+    dataSource: text('data_source').notNull(),
+    modelVersion: text('model_version').notNull(),
+    windowDays: integer('window_days').notNull(),
+    nSettled: integer('n_settled').notNull(),
+    nReady: integer('n_ready').notNull(),
+    brierRadar: numeric('brier_radar'),
+    brierMarket: numeric('brier_market'),
+    eceRadar: numeric('ece_radar'),
+    eceMarket: numeric('ece_market'),
+    brierDiffCi: jsonb('brier_diff_ci'),
+    calibration: jsonb('calibration').notNull().default(sql`'[]'`),
+    driftAsOf: tstz('drift_as_of'),
+    psi: jsonb('psi').notNull().default(sql`'{}'`),
+    psiMax: numeric('psi_max'),
+    driftN: integer('drift_n'),
+  },
+  (t) => [index('model_monitor_latest_idx').on(t.dataSource, t.windowDays, t.runAt)],
+);
+
 /** Name of every table defined above, used by the schema mirror test. */
 export const TABLE_NAMES_FOR_TEST = [
   'markets',
@@ -548,4 +573,5 @@ export const TABLE_NAMES_FOR_TEST = [
   'indexer_state',
   'scored_positions',
   'sanctioned_addresses',
+  'model_monitor',
 ] as const;
