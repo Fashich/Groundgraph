@@ -2,6 +2,7 @@
   "name": "@groundgraph/scripts",
   "version": "1.0.0",
   "private": true,
+  "license": "UNLICENSED",
   "type": "module",
   "description": "Devnet bootstrap, faucet and smoke test scripts for Groundgraph",
   "scripts": {

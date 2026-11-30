@@ -1,5 +1,8 @@
 # Self-hosting Groundgraph
 
+> This guide is for the copyright holder and for people who have written permission to run Groundgraph. The code is
+> all rights reserved (see [LICENSE](../LICENSE)); running or hosting it without permission is not allowed.
+
 The whole stack runs on one machine with Docker Compose: Postgres 16, Redis, the API, indexer, keeper, scorer, the web app and a Caddy reverse proxy.
 No hosting provider, no paid service, no card. The only outside dependencies are the public Solana devnet RPC and the Pyth price feeds on devnet.
 

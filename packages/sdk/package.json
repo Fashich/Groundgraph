@@ -2,6 +2,7 @@
   "name": "@groundgraph/sdk",
   "version": "1.0.0",
   "private": true,
+  "license": "UNLICENSED",
   "type": "module",
   "description": "Shared math, Solana program client and API contract types for Groundgraph",
   "main": "./src/index.ts",

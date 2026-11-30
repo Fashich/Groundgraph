@@ -2,6 +2,7 @@
   "name": "@groundgraph/db",
   "version": "1.0.0",
   "private": true,
+  "license": "UNLICENSED",
   "type": "module",
   "description": "Groundgraph database schema, migrations and typed queries",
   "main": "./src/index.ts",

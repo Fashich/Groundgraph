@@ -1,10 +1,10 @@
 # Terms of Service
 
 version: 2026-10-01
-updated: Oct 1, 2026
+updated: Nov 30, 2026
 read: 4 min read
 
-These terms govern your use of Groundgraph, a non-custodial interface to an open-source price market program on Solana. By connecting a wallet you agree to them. Groundgraph currently runs on Solana devnet with a test token that has no monetary value.
+These terms govern your use of Groundgraph, a non-custodial interface to a price market program on Solana whose source code is public to read. By connecting a wallet you agree to them. Groundgraph currently runs on Solana devnet with a test token that has no monetary value.
 
 ## Eligibility
 You must be 18 or older and must not be located in, or a resident of, a jurisdiction where price markets or crypto derivatives are restricted, including the United States and sanctioned regions. You are responsible for following the laws that apply to you.

@@ -2,6 +2,7 @@
   "name": "@groundgraph/web",
   "version": "1.0.0",
   "private": true,
+  "license": "UNLICENSED",
   "description": "Groundgraph web app: price markets and smart money radar",
   "scripts": {
     "dev": "next dev --port 3000",

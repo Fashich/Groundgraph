@@ -2,6 +2,7 @@
   "name": "@groundgraph/svc-core",
   "version": "1.0.0",
   "private": true,
+  "license": "UNLICENSED",
   "type": "module",
   "description": "Shared runtime pieces of the Groundgraph backend services: env, logging, redis keys, chain/SDK adapter, price sources",
   "main": "./src/index.ts",

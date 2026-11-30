@@ -2,6 +2,7 @@
   "name": "@groundgraph/keeper",
   "version": "1.0.0",
   "private": true,
+  "license": "UNLICENSED",
   "type": "module",
   "description": "Groundgraph keeper: oracle status, fair values, settlement crank, void fallback, alerting",
   "scripts": {

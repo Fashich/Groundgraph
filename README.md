@@ -7,7 +7,7 @@ Built solo for the Colosseum **Crypto World's Fair** hackathon. Everything here 
 
 - Non-custodial: the server only builds unsigned transactions, your wallet signs.
 - Wallet-only sign-in (Sign-In With Solana). No email, no password. Pasting an address gives a read-only view session.
-- Self-hostable on one PC with `docker compose up`, no paid provider and no card.
+- Runs on one PC with `docker compose up`, no paid provider and no card (running it yourself needs permission, see [License](#license)).
 
 ## Live on devnet
 
@@ -176,7 +176,7 @@ Full detail in the [model card](services/scorer/MODEL_CARD.md).
 - **Region limits.** The code default geofence blocks the US and sanctioned countries for buying and creating; the generated devnet `.env` only blocks sanctioned countries (CU, IR, KP, SY) because test USDC has no value. Sells, merges and redeems are never blocked by the geofence. The geofence reads the country header of the CDN or tunnel in front of the app, so a VPN or a proxy in another country gets around it; it is a good-faith measure, not access control.
 - **Sanctions screening.** Solana addresses on the OFAC SDN list cannot sign in, open a view session, build any transaction (exits included) or use a Blink, and an existing session ends once its wallet is listed. The keeper refreshes the list daily from the official, free SDN.XML; the list of 23 Nov 2026 ships in the migrations so screening works offline. It screens addresses only, not the people behind them, and it is not KYC.
 - **Not in this version:** Touch markets, adding liquidity after launch, per-user guards, the admin app, practice mode, credits and i18n. The program reserves the touch and guard fields and rejects them with `NotEnabledInThisVersion`.
-- **Known gaps:** share balances follow program events only (wallet-to-wallet transfers of outcome tokens are not tracked); LP fee earnings are not computed per position; the LiteSVM tests (64 in `tests/` and 7 in the SDK) need `target/deploy/groundgraph.so` from the Solana SBF toolchain and are not run in CI yet.
+- **Known gaps:** share balances follow program events only (wallet-to-wallet transfers of outcome tokens are not tracked); LP fee earnings are not computed per position; the 7 LiteSVM tests of the SDK need `target/deploy/groundgraph.so` from the Solana SBF toolchain and are not run in CI; the 66 in `tests/` (including the adversarial fuzzer) run in the `verifiable-build` workflow against the verifiable build.
 
 ## Repository layout
 
@@ -195,3 +195,11 @@ tests/                  LiteSVM integration crate
 ```
 
 Design decisions are recorded in [docs/DECISIONS.md](docs/DECISIONS.md) and library versions in [docs/VERSIONS.md](docs/VERSIONS.md).
+
+## License
+
+Copyright (c) 2026 Ahmad Fashich Azzuhri Ramadhani. **All rights reserved.** The source is public to read; it is not open source.
+You may view it, build the program to verify the deployed binary, and research and privately report vulnerabilities
+([SECURITY.md](SECURITY.md)). Copying, modifying, running or hosting it, redistributing it, or using it to train models needs
+prior written permission: ask on [LinkedIn](https://www.linkedin.com/in/ahmadfashich/). The full terms are in [LICENSE](LICENSE).
+Third-party libraries keep their own licenses.

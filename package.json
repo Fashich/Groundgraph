@@ -1,6 +1,7 @@
 {
   "name": "groundgraph",
   "private": true,
+  "license": "UNLICENSED",
   "version": "1.0.0",
   "description": "Groundgraph: non-custodial price markets and a smart money radar on Solana",
   "packageManager": "pnpm@10.28.0",
