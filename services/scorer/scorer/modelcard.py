@@ -157,12 +157,35 @@ def render_model_card(ds: Dataset, params: Params, tr: TrainResult, track: Track
             f"(cross fitted {_f(track.extra.get('calibrated_oof_brier'), 4)} against raw {_f(track.extra.get('raw_brier'), 4)}, or fewer than {params.radar_calibration_min} markets), "
             f"so the identity mapping is used and the radar probability is the raw formula output.")
     add("")
+    add("## Manipulation cost and edge by horizon")
+    add("")
+    ac = track.extra.get("attack_cost_5c") or {}
+    if ac.get("median") is not None:
+        add(f"* Cost to move the radar by 5 cents at T-24h with ONE new flagged wallet (hit rate 0.8, not linked to other wallets), in the cheaper direction: "
+            f"median {ac['median']:,.0f} USD, 10th to 90th percentile {ac['p10']:,.0f} to {ac['p90']:,.0f} USD over {ac['n'] - ac['unreachable']} markets"
+            f" ({ac['unreachable']} markets where no position gets there). It is a lower bound: the wallet must first earn the flag "
+            f"(at least {params.min_flag_entries} early entries, {params.min_flag_resolved} resolved positions and a score above the cut), and a wallet the sybil detector "
+            "links to others counts at half weight, which quadruples the capital. Dampening an existing lean is usually cheaper than amplifying it.")
+    else:
+        add("* Cost to move the radar: no ready markets to measure.")
+    hz = [h for h in (track.extra.get("horizons") or []) if h.get("n")]
+    if hz:
+        add("")
+        add("| Hours before settlement | Ready markets | Brier radar (raw) | Brier market | Gain (market minus radar) |")
+        add("|---|---|---|---|---|")
+        for h in hz:
+            add(f"| {h['hours']:.0f} | {h['n']} | {_f(h['brier_radar'], 4)} | {_f(h['brier_market'], 4)} | {_f(h['gain'], 4)} |")
+        add("")
+        add("Nobody reads the signal in a backtest, so a gain that shrinks towards settlement is information the price absorbs on its own. How fast a "
+            "published edge closes on real markets (copy trading or front running) is measured live by the model monitor.")
+    add("")
     add("## Monitoring after deployment")
     add("")
     add("The numbers above are an out-of-time backtest: the model is trained on the train period and scored on the test period after the embargo, with the same code for every data source. Once the model runs, `scorer/monitor.py` checks it on data it never saw, every night (`python -m scorer monitor` runs it by hand), and appends the result to `model_monitor`:")
     add("")
     add("* Live calibration: for each Groundgraph market settled in the last 30 and 90 days, the radar that was shown 24 hours before settlement against the outcome, next to the pool price at the same moment. Brier score, expected calibration error and a 95% bootstrap interval of (Brier radar minus Brier pool) once at least 20 markets had a ready radar. Markets where the radar was still building count towards coverage only.")
     add("* Feature drift: training stores the distribution of the five head features over the held out test snapshots as decile bins. Every hourly run measures the population stability index (PSI) of the current snapshot against it; below 0.1 is stable, 0.1 to 0.25 a moderate shift, above 0.25 means the held out results no longer describe the wallets being scored.")
+    add("* Edge closure: for each market whose radar was first shown with an edge of at least 3 cents, the share of the gap between radar and pool price that the pool price closed 1, 6 and 24 hours later. A published signal that is copied or front run closes fast; the backtest table above cannot show this because nobody reads a backtest.")
     add("* Alerts (Prometheus, exported by the keeper): RadarWorseThanMarket when the whole Brier interval is above 0, ModelFeatureDrift when the largest PSI stays above 0.25 for 6 hours, ModelMonitorStale when no run was recorded for two days.")
     add("")
     add("## Known failure modes")

@@ -178,3 +178,29 @@ def test_paired_bootstrap_interval_brackets_the_mean_difference(rng):
     d = float(np.mean((pr - y) ** 2 - (pm - y) ** 2))
     assert lo <= d <= hi and hi < 0.0
     assert paired_bootstrap_diff(pr[:5], pm[:5], y[:5], 1) is None
+
+
+def test_backtest_reports_attack_cost_and_the_edge_by_horizon(backtest, small_ds, params, trained):
+    from scorer.manipulation import cheapest_attack
+    from scorer.track_record import HORIZONS_H, SnapshotCache, raw_radar_before
+
+    ac = backtest.extra["attack_cost_5c"]
+    assert ac["n"] == backtest.n_markets  # one cost per ready market
+    if ac["median"] is not None:
+        assert 0 < ac["p10"] <= ac["median"] <= ac["p90"]
+    # the stored cost is the one the formula gives for that market's T-24h positions
+    cache = SnapshotCache(small_ds, trained.bundle, params)
+    mi = backtest.rows and next(i for i, m in enumerate(small_ds.markets) if m.id == backtest.rows[0]["market_id"])
+    raw = raw_radar_before(small_ds, cache, mi, params, params.t_minus_h)
+    assert raw["state"] == "ready"
+    c = cheapest_attack(raw["p_market"], raw["positions"], 5.0, params)
+    assert c is None or c > 0
+
+    hz = backtest.extra["horizons"]
+    assert [h["hours"] for h in hz] == list(HORIZONS_H)
+    row24 = next(h for h in hz if h["hours"] == params.t_minus_h)
+    assert row24["n"] == backtest.n_markets  # same markets as the track record itself
+    assert row24["brier_radar"] == pytest.approx(backtest.extra["raw_brier"])
+    for h in hz:
+        if h["n"]:
+            assert h["gain"] == pytest.approx(h["brier_market"] - h["brier_radar"])

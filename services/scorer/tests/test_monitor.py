@@ -171,3 +171,61 @@ def test_monitor_job_reads_the_radar_24_hours_before_settlement(db, db_url, para
     demo = Settings.from_env({"DATABASE_URL": db_url, "DEMO_MODE": "true"})
     out_demo = pipeline.monitor_job(db, demo, params, now)
     assert out_demo[0]["n_ready"] == 2  # the demo radar row of market c counts in DEMO_MODE
+
+
+# --------------------------------------------------------------------------- edge closure after publication
+def test_edge_closure_measures_how_much_of_the_gap_the_price_closed():
+    from scorer.monitor import Publication, edge_closure
+
+    t0 = NOW - 5 * DAY
+    pubs = [
+        # radar 0.60 against a 0.50 pool: the price reached 0.55 after 1h (half the gap) and 0.60 after 6h (all of it)
+        Publication("a", t0, 0.60, t0 + 10 * DAY, 0.50, {1: 0.55, 6: 0.60, 24: 0.58}),
+        # radar below the pool: the price moved away from the radar (negative closure)
+        Publication("b", t0, 0.30, t0 + 10 * DAY, 0.40, {1: 0.42, 6: 0.40, 24: 0.35}),
+        # trading ended after 3h: only the 1 hour horizon counts
+        Publication("c", t0, 0.70, t0 + 3 * 3600, 0.60, {1: 0.70, 6: 0.70, 24: 0.70}),
+        # published 2 hours ago: no horizon beyond 1h has passed
+        Publication("d", NOW - 2 * 3600, 0.20, NOW + DAY, 0.30, {1: 0.25, 6: None, 24: None}),
+        # outside the 30 day window
+        Publication("e", NOW - 40 * DAY, 0.90, NOW, 0.50, {1: 0.90, 6: 0.90, 24: 0.90}),
+    ]
+    by_h = {r["hours"]: r for r in edge_closure(pubs, NOW, 30)}
+    assert by_h[1]["n"] == 4 and by_h[1]["median"] == pytest.approx((0.5 + 0.5) / 2)  # a .5, b -.2, c 1, d .5
+    assert by_h[6] == {"hours": 6, "n": 2, "median": pytest.approx(0.5), "mean": pytest.approx(0.5)}  # a 1, b 0
+    assert by_h[24]["n"] == 2 and by_h[24]["mean"] == pytest.approx((0.8 + 0.5) / 2)
+    assert edge_closure([], NOW, 30)[0] == {"hours": 1, "n": 0, "median": None, "mean": None}
+
+
+@pytest.mark.db
+def test_publications_are_read_from_the_first_ready_radar_with_an_edge(db, db_url, params):
+    from fixtures import NOW as FNOW, fixture_id, insert_market
+    from scorer import pipeline, store
+    from scorer.config import Settings
+
+    now = FNOW.timestamp()
+    mid = fixture_id("closure")
+    insert_market(db, mid, "SOL", 0.5, 100.0, 24 * 10, now=FNOW - timedelta(days=4), with_tick=False)  # trades for days
+    t0 = FNOW - timedelta(days=3)
+    with db.cursor() as cur:
+        for ts, p, edge, state in [(t0 - timedelta(hours=2), 0.52, 1, "ready"), (t0 - timedelta(hours=1), 0.50, 0, "building"),
+                                   (t0, 0.60, 10, "ready"), (t0 + timedelta(hours=2), 0.61, 8, "ready")]:
+            cur.execute("""INSERT INTO market_radar(market_id, ts, p_above, ci_pts, n_flagged, edge_cents, state, model_version, data_source)
+                           VALUES (%s, %s, %s, 5, 4, %s, %s, 'radar-v1/x/identity', 'onchain')""", (mid, ts, p, edge, state))
+        for ts, p in [(t0 - timedelta(minutes=1), 0.50), (t0 + timedelta(minutes=30), 0.55), (t0 + timedelta(hours=5), 0.60), (t0 + timedelta(hours=20), 0.58)]:
+            cur.execute("INSERT INTO market_ticks(market_id, ts, price_above, reserve_above, reserve_below, fee_bps) VALUES (%s, %s, %s, 1, 1, 100)", (mid, ts, p))
+    db.commit()
+    pubs = store.read_publications(db, now - 30 * DAY, now, ["onchain"], 3, (1, 6, 24))
+    assert len(pubs) == 1
+    p = pubs[0]
+    assert (p.market_id, p.ts, p.p_radar, p.p_market) == (mid, t0.timestamp(), 0.60, 0.50)  # the 1 cent row does not count
+    assert p.later == {1: 0.55, 6: 0.60, 24: 0.58}
+
+    out = pipeline.monitor_job(db, Settings.from_env({"DATABASE_URL": db_url, "DEMO_MODE": "false"}), params, now)
+    closure = {r["hours"]: r["median"] for r in out[0]["edge_closure"]}
+    assert closure == {1: pytest.approx(0.5), 6: pytest.approx(1.0), 24: pytest.approx(0.8)}
+    with db.cursor() as cur:
+        cur.execute("SELECT edge_closure FROM model_monitor WHERE window_days = 30")
+        stored = cur.fetchone()[0]
+    db.commit()
+    assert [r["n"] for r in stored] == [1, 1, 1]
