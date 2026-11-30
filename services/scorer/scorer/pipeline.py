@@ -218,9 +218,11 @@ def monitor_job(conn: psycopg.Connection, settings: Settings, params: Params, no
     label = monitor_label(settings)
     radar_sources = ["demo-synthetic", "onchain"] if settings.demo_mode else ["onchain"]
     settled = store.read_settled_radar(conn, now - max(monitor.WINDOWS_DAYS) * DAY, now, radar_sources)
+    pubs = store.read_publications(conn, now - max(monitor.WINDOWS_DAYS) * DAY, now, radar_sources, monitor.CLOSURE_MIN_EDGE_CENTS,
+                                   monitor.CLOSURE_HOURS)
     drift = store.load_state(conn, f"scorer:drift:{label}")
     meta = load_meta(conn, label)
-    rows = monitor.monitor_rows(settled, drift, now, params.seed)
+    rows = monitor.monitor_rows(settled, drift, now, params.seed, publications=pubs)
     store.write_monitor(conn, rows, label, meta.get("model_version", "heuristic-v0"), now)
     update_meta(conn, label, last_monitor_ts=now)
     conn.commit()

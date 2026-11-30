@@ -26,6 +26,7 @@ from .radar import (
     merge_sybil_clusters,
     radar_raw,
 )
+from .manipulation import cheapest_attack, summarize_costs
 from .training import ModelBundle, Scored, score_snapshot
 
 LEAD_BUCKETS = [0, 15, 30, 45, 60, 90, 120, 180, 240]
@@ -124,10 +125,19 @@ def backtest_positions(net: dict, smart_by_node: dict, hit_rate: np.ndarray, syb
     return merge_sybil_clusters(rp)
 
 
+HORIZONS_H = (72.0, 48.0, 24.0, 6.0)
+ATTACK_SHIFT_CENTS = 5.0
+
+
 def raw_radar_at_t24(ds: Dataset, cache: SnapshotCache, mi: int, params: Params) -> dict | None:
     """Raw radar for virtual market index mi using only information available 24h before it settled."""
+    return raw_radar_before(ds, cache, mi, params, params.t_minus_h)
+
+
+def raw_radar_before(ds: Dataset, cache: SnapshotCache, mi: int, params: Params, hours: float) -> dict | None:
+    """Raw radar for virtual market index mi using only information available `hours` before it settled."""
     m = ds.markets[mi]
-    t24 = m.settle_ts - params.t_minus_h * HOUR
+    t24 = m.settle_ts - hours * HOUR
     cutoff = np.floor(t24 / DAY) * DAY
     day = cache.get(float(cutoff))
     pos = ds.positions
@@ -143,7 +153,35 @@ def raw_radar_at_t24(ds: Dataset, cache: SnapshotCache, mi: int, params: Params)
     raw = radar_raw(p_mkt, rp, n_scored_trades=int(sel.size), params=params)
     raw["market_idx"] = mi
     raw["t24"] = t24
+    raw["positions"] = rp
     return raw
+
+
+def horizon_table(ds: Dataset, cache: SnapshotCache, cand: list[int], params: Params) -> list[dict]:
+    """How much the radar knows beyond the market price as settlement approaches: for each horizon, the markets whose
+    radar was ready then, Brier of the raw radar and of the market price on that same set. In a backtest nobody reads
+    the signal, so a shrinking gap here is information the price catches up with on its own, not copy trading; the
+    live counterpart (how fast a published edge closes) is measured by monitor.py on real markets."""
+    out = []
+    for h in HORIZONS_H:
+        pr, pm, yy = [], [], []
+        for mi in cand:
+            m = ds.markets[mi]
+            if m.open_ts >= m.settle_ts - h * HOUR:
+                continue
+            raw = raw_radar_before(ds, cache, mi, params, h)
+            if raw is None or raw["state"] != "ready":
+                continue
+            pr.append(raw["p_raw"])
+            pm.append(raw["p_market"])
+            yy.append(1.0 if m.outcome > 0 else 0.0)
+        row = {"hours": h, "n": len(yy), "brier_radar": None, "brier_market": None, "gain": None}
+        if yy:
+            y = np.array(yy)
+            br, bm = float(np.mean((np.array(pr) - y) ** 2)), float(np.mean((np.array(pm) - y) ** 2))
+            row.update(brier_radar=br, brier_market=bm, gain=bm - br)
+        out.append(row)
+    return out
 
 
 def lead_time_for_market(ds: Dataset, cache: SnapshotCache, mi: int, params: Params, test_start: float) -> float | None:
@@ -224,11 +262,13 @@ def run_backtest(ds: Dataset, bundle: ModelBundle, params: Params, test_start: f
     cand.sort(key=lambda i: (ds.markets[i].settle_ts, ds.markets[i].id))
     rows: list[BacktestRow] = []
     n_building = 0
+    attack: list[float | None] = []
     for mi in cand:
         raw = raw_radar_at_t24(ds, cache, mi, params)
         if raw is None or raw["state"] != "ready":
             n_building += 1
             continue
+        attack.append(cheapest_attack(raw["p_market"], raw["positions"], ATTACK_SHIFT_CENTS, params))
         m = ds.markets[mi]
         rows.append(BacktestRow(m.id, format_question(m.asset, m.strike, m.settle_ts), m.settle_ts, 1 if m.outcome > 0 else 0,
                                 raw["p_market"], raw["p_raw"], raw["n"], mi))
@@ -308,5 +348,6 @@ def run_backtest(ds: Dataset, bundle: ModelBundle, params: Params, test_start: f
                "ece": expected_calibration_error(p_cal, y), "ece_market": expected_calibration_error(p_mkt, y),
                "contested": contested_metrics(p_cal, p_mkt, y), "n_leads": len(leads),
                "brier_diff_ci95": paired_bootstrap_diff(p_cal, p_mkt, y, params.seed),
-               "calibrator": production.kind, "calibration_n": production.n},
+               "calibrator": production.kind, "calibration_n": production.n,
+               "attack_cost_5c": summarize_costs(attack), "horizons": horizon_table(ds, cache, cand, params)},
     )

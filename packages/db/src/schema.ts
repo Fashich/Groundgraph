@@ -1,6 +1,6 @@
 /**
  * Drizzle schema. Mirrors packages/db/migrations/*.sql 1:1 (0001_init.sql + 0002_services.sql + 0002_services_indexer.sql
- * + 0003_sanctions.sql + 0004_disputes.sql + 0005_model_monitor.sql + 0006_share_transfers.sql).
+ * + 0003_sanctions.sql + 0004_disputes.sql + 0005_model_monitor.sql + 0006_share_transfers.sql + 0007_edge_closure.sql).
  * The SQL files are the source of truth; update this file whenever a migration changes a table.
  * numeric columns are strings in JS (never lose precision), timestamptz are Date.
  */
@@ -538,6 +538,8 @@ export const modelMonitor = pgTable(
     psi: jsonb('psi').notNull().default(sql`'{}'`),
     psiMax: numeric('psi_max'),
     driftN: integer('drift_n'),
+    /** 0007 */
+    edgeClosure: jsonb('edge_closure').notNull().default(sql`'[]'`),
   },
   (t) => [index('model_monitor_latest_idx').on(t.dataSource, t.windowDays, t.runAt)],
 );

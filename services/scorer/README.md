@@ -14,7 +14,7 @@ What it produces, per run:
 | Per-market radar (P ABOVE, interval, edge, flagged wallets) | `market_radar` | one row per market per minute, thinned to hourly after 48 h |
 | Mirror of positions used by the radar | `scored_positions` | `usdc` in base units, `entry_price` is the ABOVE price |
 | Nightly backtest | `track_record_runs`, `track_record_rows` | virtual markets, ids like `vm:SOL:<ts>` |
-| Model monitor: live radar calibration on settled markets, feature drift | `model_monitor` (migration `0005_model_monitor.sql`) | one row per window (30 and 90 days) per night, kept 365 days; the keeper exports the latest rows to Prometheus |
+| Model monitor: live radar calibration on settled markets, feature drift, edge closure after publication | `model_monitor` (migrations `0005_model_monitor.sql`, `0007_edge_closure.sql`) | one row per window (30 and 90 days) per night, kept 365 days; the keeper exports the latest rows to Prometheus |
 | Model, calibrator, state, model card text | `indexer_state` | keys `scorer:model:*`, `scorer:calibrator:*`, `scorer:meta:*`, `scorer:model_card:*`, `scorer:drift_ref:*` (feature bins of the test population), `scorer:drift:*` (latest PSI) |
 
 Every other table comes from the canonical schema. The model card of the last synthetic run is in `MODEL_CARD.md`.
@@ -164,7 +164,8 @@ Everything else runs without a database or network.
 | `test_sybil_robustness.py` | manipulation: clones never buy more influence than one wallet with the same capital, clones alone never make a market ready, live and backtest merge clusters alike, known gap (3 hop funding) |
 | `test_pipeline.py` | calibration, ECE, bootstrap, track record on a small world, reproducible training |
 | `test_db.py` | real Postgres: upserts, idempotency, hidden wallets, API shaped rows, drift measured on every full run |
-| `test_monitor.py` | PSI (ties, small samples, injected shift), live calibration windows and coverage, the bootstrap alert condition, the T-24h radar and pool price read from Postgres |
+| `test_monitor.py` | PSI (ties, small samples, injected shift), live calibration windows and coverage, the bootstrap alert condition, the T-24h radar and pool price read from Postgres, edge closure after publication |
+| `test_manipulation.py` | cost for one new flagged wallet to move the radar: exact threshold, sqrt scaling with honest volume, x4 for a detected sybil, bounded moves, building markets |
 | `test_helius.py` | Helius parsers, retries, request and credit budgets, refresh, resume, probe, Pyth shim, all with mocked HTTP |
 | `test_candles.py` | Coinbase, Binance and OKX candle parsers, provider fallback, JUP never priced from Coinbase |
 | `test_synthetic_cli.py` | synthetic source, CLI refusal outside DEMO_MODE, loop with a fake clock, lint (no em dash, no banned terms, no secrets) |

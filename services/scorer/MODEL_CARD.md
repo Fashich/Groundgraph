@@ -73,15 +73,28 @@ Samples: 2595 labelled wallet snapshots, 217 positive, from 11 snapshots. The 95
 
 The Track record page is a backtest on virtual markets built from price history, NOT live Groundgraph markets. For each virtual market that settled in the test period, the radar is computed from information available 24 hours before settlement (wallet scores as of the last daily cutoff, positions taken by flagged wallets by then) and compared with the virtual market price at the same time (fair value digital option with trailing volatility).
 
-* Markets with a ready radar: 123 (building, skipped: 21, total candidates: 144)
-* Brier, radar 0.0488 versus market 0.0501 (lower is better). Raw uncalibrated radar Brier: 0.0488
-* Directional hit rate, radar 0.935 versus market 0.935
-* Median lead time from the first flagged entry to a 5 cent move: 536 min (n=52)
+* Markets with a ready radar: 122 (building, skipped: 22, total candidates: 144)
+* Brier, radar 0.0491 versus market 0.0505 (lower is better). Raw uncalibrated radar Brier: 0.0491
+* Directional hit rate, radar 0.934 versus market 0.934
+* Median lead time from the first flagged entry to a 5 cent move: 525 min (n=51)
 * Realised edge: not reported. Only 2 hypothetical positions had a radar edge above 3 cents (minimum 10), too few for an average to mean anything.
-* Brier difference (radar minus market) 95% interval over markets: [-0.0025, -0.0004], the radar was closer to the outcome than the market.
-* Markets still undecided 24h before settlement (market price between 5 and 95 cents): n=38, Brier radar 0.1314 versus market 0.1359. On the other 85 markets the price was already near 0 or 1, where no method can add much.
-* Expected calibration error (10 equal width bins, weighted mean |predicted - observed|): radar 0.0410, market 0.0372. Lower is better; with 123 markets and most of them near 0 or 1 this number is dominated by a few bins and is not precise.
-* Calibration: an isotonic regression is only adopted when it lowers the cross fitted Brier score of the raw radar. Here it did not (cross fitted 0.0540 against raw 0.0488, or fewer than 60 markets), so the identity mapping is used and the radar probability is the raw formula output.
+* Brier difference (radar minus market) 95% interval over markets: [-0.0025, -0.0005], the radar was closer to the outcome than the market.
+* Markets still undecided 24h before settlement (market price between 5 and 95 cents): n=38, Brier radar 0.1313 versus market 0.1359. On the other 84 markets the price was already near 0 or 1, where no method can add much.
+* Expected calibration error (10 equal width bins, weighted mean |predicted - observed|): radar 0.0411, market 0.0373. Lower is better; with 122 markets and most of them near 0 or 1 this number is dominated by a few bins and is not precise.
+* Calibration: an isotonic regression is only adopted when it lowers the cross fitted Brier score of the raw radar. Here it did not (cross fitted 0.0533 against raw 0.0491, or fewer than 60 markets), so the identity mapping is used and the radar probability is the raw formula output.
+
+## Manipulation cost and edge by horizon
+
+* Cost to move the radar by 5 cents at T-24h with ONE new flagged wallet (hit rate 0.8, not linked to other wallets), in the cheaper direction: median 5,308,888 USD, 10th to 90th percentile 750,809 to 38,457,772 USD over 35 markets (87 markets where no position gets there). It is a lower bound: the wallet must first earn the flag (at least 5 early entries, 3 resolved positions and a score above the cut), and a wallet the sybil detector links to others counts at half weight, which quadruples the capital. Dampening an existing lean is usually cheaper than amplifying it.
+
+| Hours before settlement | Ready markets | Brier radar (raw) | Brier market | Gain (market minus radar) |
+|---|---|---|---|---|
+| 72 | 120 | 0.1139 | 0.1152 | 0.0013 |
+| 48 | 122 | 0.0848 | 0.0860 | 0.0011 |
+| 24 | 122 | 0.0491 | 0.0505 | 0.0014 |
+| 6 | 122 | 0.0240 | 0.0243 | 0.0003 |
+
+Nobody reads the signal in a backtest, so a gain that shrinks towards settlement is information the price absorbs on its own. How fast a published edge closes on real markets (copy trading or front running) is measured live by the model monitor.
 
 ## Monitoring after deployment
 
@@ -89,7 +102,9 @@ The numbers above are an out-of-time backtest: the model is trained on the train
 
 * Live calibration: for each Groundgraph market settled in the last 30 and 90 days, the radar that was shown 24 hours before settlement against the outcome, next to the pool price at the same moment. Brier score, expected calibration error and a 95% bootstrap interval of (Brier radar minus Brier pool) once at least 20 markets had a ready radar. Markets where the radar was still building count towards coverage only.
 * Feature drift: training stores the distribution of the five head features over the held out test snapshots as decile bins. Every hourly run measures the population stability index (PSI) of the current snapshot against it; below 0.1 is stable, 0.1 to 0.25 a moderate shift, above 0.25 means the held out results no longer describe the wallets being scored.
+* Edge closure: for each market whose radar was first shown with an edge of at least 3 cents, the share of the gap between radar and pool price that the pool price closed 1, 6 and 24 hours later. A published signal that is copied or front run closes fast; the backtest table above cannot show this because nobody reads a backtest.
 * Alerts (Prometheus, exported by the keeper): RadarWorseThanMarket when the whole Brier interval is above 0, ModelFeatureDrift when the largest PSI stays above 0.25 for 6 hours, ModelMonitorStale when no run was recorded for two days.
+
 ## Known failure modes
 
 * Sybil and copy trading: wallets funded by one source that copy a profitable leader look like several independent smart wallets. Flagged wallets sharing a non hub funder within 2 hops (at least 3) form a cluster that the radar counts as one wallet at x0.5 weight, so funding more clones buys no more influence than holding the same capital in one wallet, and clones alone never make a market ready. Operators that fund through more hops or through exchanges are not caught.

@@ -12,6 +12,10 @@ watches what the deployed model does afterwards:
   population stability index (PSI) of the current snapshot against it. PSI above 0.25 means the reported metrics no
   longer describe the wallets being scored.
 
+* Edge closure after publication. For each market whose radar was first shown with an edge of at least 3 cents, the
+  share of the gap between radar and pool price that the pool price closed 1, 6 and 24 hours later (while the market
+  still traded). A published signal that is copied or front run closes fast; one the market ignores stays open.
+
 Results go to the model_monitor table (one row per window per nightly run); the keeper exports them to Prometheus.
 """
 
@@ -32,6 +36,8 @@ MIN_DRIFT_WALLETS = 30  # fewer active wallets than this: no PSI (the bins would
 PSI_MODERATE, PSI_MAJOR = 0.1, 0.25  # the usual reading: < 0.1 stable, 0.1 to 0.25 moderate shift, > 0.25 major shift
 WINDOWS_DAYS = (30, 90)
 T_BEFORE_SETTLE_S = 24 * 3600.0
+CLOSURE_HOURS = (1, 6, 24)
+CLOSURE_MIN_EDGE_CENTS = 3
 
 
 # --------------------------------------------------------------------------- feature drift
@@ -150,9 +156,45 @@ def live_calibration(rows: Sequence[SettledRadar], now: float, window_days: int,
     return out
 
 
+@dataclass(frozen=True)
+class Publication:
+    """The first radar row of a market with |edge| >= CLOSURE_MIN_EDGE_CENTS, and the pool ABOVE price at that time and
+    `hours` later (None when there is no tick yet)."""
+
+    market_id: str
+    ts: float
+    p_radar: float
+    trading_end_ts: float
+    p_market: float | None
+    later: dict  # hours -> pool price or None
+
+
+def edge_closure(pubs: Sequence[Publication], now: float, window_days: int) -> list[dict]:
+    """Median and mean share of the radar-pool gap closed after each horizon, over publications in the window whose
+    horizon had passed while the market still traded. 1 means the price moved all the way to the radar, 0 not at all,
+    negative away from it."""
+    lo = now - window_days * 86400.0
+    out = []
+    for h in CLOSURE_HOURS:
+        vals = []
+        for p in pubs:
+            end = p.ts + h * 3600.0
+            if not (lo < p.ts <= now) or end > now or end > p.trading_end_ts or p.p_market is None:
+                continue
+            later = p.later.get(h)
+            gap = p.p_radar - p.p_market
+            if later is None or abs(gap) < 1e-9:
+                continue
+            vals.append((later - p.p_market) / gap)
+        arr = np.array(vals, dtype=np.float64)
+        out.append({"hours": h, "n": int(arr.size), "median": _r(float(np.median(arr))) if arr.size else None,
+                    "mean": _r(float(np.mean(arr))) if arr.size else None})
+    return out
+
+
 def monitor_rows(rows: Sequence[SettledRadar], drift: dict | None, now: float, seed: int,
-                 windows: Sequence[int] = WINDOWS_DAYS) -> list[dict]:
+                 windows: Sequence[int] = WINDOWS_DAYS, publications: Sequence[Publication] = ()) -> list[dict]:
     """One model_monitor record per window, each carrying the latest drift measurement."""
     d = drift or {}
     return [{**live_calibration(rows, now, w, seed), "drift_as_of": d.get("as_of"), "psi": d.get("psi") or {},
-             "psi_max": d.get("psi_max"), "drift_n": d.get("n")} for w in windows]
+             "psi_max": d.get("psi_max"), "drift_n": d.get("n"), "edge_closure": edge_closure(publications, now, w)} for w in windows]
