@@ -2,6 +2,7 @@
   "name": "@groundgraph/ui",
   "version": "1.0.0",
   "private": true,
+  "license": "UNLICENSED",
   "description": "Groundgraph design tokens (CSS variables) and shared React components",
   "main": "./src/index.ts",
   "types": "./src/index.ts",

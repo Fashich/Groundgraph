@@ -9,7 +9,7 @@ solana = "4.3.0"
 [workspace.package]
 edition = "2021"
 rust-version = "1.89.0"
-license = "MIT"
+license-file = "LICENSE"  # all rights reserved: source available to read, not open source
 
 # Size matters: devnet deploy rent is paid from faucet airdrops, and mainnet rent scales with program size.
 [profile.release]

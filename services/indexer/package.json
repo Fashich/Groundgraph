@@ -2,6 +2,7 @@
   "name": "@groundgraph/indexer",
   "version": "1.0.0",
   "private": true,
+  "license": "UNLICENSED",
   "type": "module",
   "description": "Groundgraph program indexer: follows the on-chain program and mirrors it into Postgres",
   "scripts": {

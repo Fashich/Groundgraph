@@ -8,6 +8,8 @@ version = "0.1.0"
 description = "Groundgraph smart money scorer: wallet graph, GraphSAGE, explainable scores, market radar, track record"
 requires-python = ">=3.11,<3.13"
 readme = "README.md"
+# All rights reserved: see LICENSE at the repository root (not copied into the image, so it is not referenced as a file here)
+classifiers = ["License :: Other/Proprietary License", "Private :: Do Not Upload"]
 # Exact pins. torch is installed from the CPU wheel index in the Dockerfile
 # (https://download.pytorch.org/whl/cpu); PyPI wheels also work for local development.
 dependencies = [

@@ -1,0 +1,44 @@
+Groundgraph
+Copyright (c) 2026 Ahmad Fashich Azzuhri Ramadhani. All rights reserved.
+
+This repository is published so that its source code can be read. It is not open source software. No license to
+use it is granted except as written below.
+
+1. What you may do without asking
+
+   a. View and read the source code on GitHub. GitHub's Terms of Service also let GitHub users fork this repository
+      within GitHub; a fork does not grant any of the rights withheld in section 2.
+   b. Build the on-chain program from this repository solely to check that a deployed program matches this source
+      (for example with solana-verify), as described in docs/VERSIONS.md.
+   c. Examine and test the code solely to find and privately report security vulnerabilities as described in
+      SECURITY.md, without accessing other people's data or funds and without degrading the public service.
+
+2. What you may not do without prior written permission from the copyright holder
+
+   a. Copy, reproduce, modify, translate, or create derivative works of the code, documentation, designs, or other
+      content of this repository, in whole or in part.
+   b. Run, deploy, host, or operate this software or any part of it, including self-hosting and offering it as a
+      service, for any purpose other than those in section 1.
+   c. Distribute, publish, sublicense, sell, lease, or otherwise make the code or any derivative available to others.
+   d. Use the code, documentation, or data in this repository to train, fine-tune, or evaluate machine learning
+      models, or include it in datasets.
+   e. Remove or alter this notice or any copyright notice, or present this work or any part of it as your own or as
+      the work of anyone other than the copyright holder.
+
+3. Third-party components
+
+   Libraries and tools that this repository depends on or references remain under their own licenses. This notice
+   covers only the work of the copyright holder.
+
+4. Permission
+
+   To ask for permission, contact the copyright holder through LinkedIn:
+   https://www.linkedin.com/in/ahmadfashich/
+   Permission is granted only in writing and only for the scope stated in it.
+
+5. No warranty
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO
+   THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+   COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+   SOFTWARE OR ITS USE.

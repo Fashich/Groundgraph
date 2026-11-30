@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Groundgraph: non-custodial ABOVE/BELOW price markets on Solana (Pyth settled)"
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license-file.workspace = true
 
 [lib]
 crate-type = ["cdylib"]
