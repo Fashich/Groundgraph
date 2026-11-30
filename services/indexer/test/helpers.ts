@@ -18,7 +18,7 @@ import { Keypair, PublicKey } from '@solana/web3.js';
 import { Indexer, type IndexerOptions } from '../src/indexer';
 import { createIndexerMetrics } from '../src/metrics';
 import { Publisher } from '../src/publish';
-import type { ChainSource, MarketsRead, SigInfo, SigStatus, TxData } from '../src/source';
+import type { ChainSource, MarketsRead, SigInfo, SigStatus, TokenAccountRead, TokenAccountsRead, TxData } from '../src/source';
 
 export const TEST_DB_URL = 'postgres://groundgraph:groundgraph@127.0.0.1:5432/svc_indexer';
 export const TEST_REDIS_URL = 'redis://127.0.0.1:6379/2';
@@ -43,7 +43,11 @@ export class FakeLedger implements ChainSource {
   unavailable = new Set<string>();
   /** signatures that are confirmed but not (yet) finalized */
   notFinalized = new Set<string>();
-  calls = { getTransaction: 0, getSignatures: 0, getMarkets: 0 };
+  calls = { getTransaction: 0, getSignatures: 0, getMarkets: 0, getAddressSignatures: 0, getTxTokenAccounts: 0, getTokenAccounts: 0 };
+  /** classic SPL token accounts (outcome tokens) */
+  tokenAccounts = new Map<string, TokenAccountRead>();
+  /** transactions that name a mint (account creation, minting, TransferChecked) with the token accounts they touched */
+  mintTxs: { signature: string; slot: number; order: number; accounts: { address: string; mint: string }[] }[] = [];
   private order = 0;
   private nowSec = 1_800_000_000;
 
@@ -101,6 +105,59 @@ export class FakeLedger implements ChainSource {
       if (!t || this.dropped.has(s)) return null;
       return { slot: t.slot, failed: t.failed, finalized: !this.notFinalized.has(s) && t.slot <= this.finalizedSlot };
     });
+  }
+
+  /**
+   * A transaction that names the mints of `accounts` (creates them, mints into them): sets their balances and makes them
+   * discoverable through the mint's signature history. Returns its signature.
+   */
+  tokenTx(accounts: { address: string; mint: string; owner: string; amount: bigint }[], o: { slot?: number; signature?: string } = {}): string {
+    const slot = o.slot ?? ++this.headSlot;
+    this.headSlot = Math.max(this.headSlot, slot);
+    const signature = o.signature ?? newSig();
+    for (const a of accounts) this.tokenAccounts.set(a.address, { mint: a.mint, owner: a.owner, amount: a.amount });
+    this.mintTxs.push({ signature, slot, order: this.order++, accounts: accounts.map((a) => ({ address: a.address, mint: a.mint })) });
+    return signature;
+  }
+
+  /** A plain SPL Transfer: it does not name the mint, so it only changes balances. */
+  transfer(from: string, to: string, amount: bigint): void {
+    const a = this.tokenAccounts.get(from)!;
+    const b = this.tokenAccounts.get(to)!;
+    a.amount -= amount;
+    b.amount += amount;
+    this.headSlot++;
+  }
+
+  async getAddressSignatures(address: string, o: { before?: string; until?: string; limit: number }): Promise<SigInfo[]> {
+    this.calls.getAddressSignatures++;
+    let list = this.mintTxs.filter((t) => t.accounts.some((a) => a.mint === address)).sort((a, b) => b.slot - a.slot || b.order - a.order);
+    if (o.before) {
+      const i = list.findIndex((t) => t.signature === o.before);
+      if (i >= 0) list = list.slice(i + 1);
+    }
+    if (o.until) {
+      const i = list.findIndex((t) => t.signature === o.until);
+      if (i >= 0) list = list.slice(0, i);
+    }
+    return list.slice(0, o.limit).map((t) => ({ signature: t.signature, slot: t.slot, failed: false, blockTime: null }));
+  }
+
+  async getTxTokenAccounts(signature: string, mints: ReadonlySet<string>): Promise<{ address: string; mint: string }[] | null> {
+    this.calls.getTxTokenAccounts++;
+    if (this.unavailable.has(signature)) return null;
+    const t = this.mintTxs.find((x) => x.signature === signature);
+    return t ? t.accounts.filter((a) => mints.has(a.mint)) : null;
+  }
+
+  async getTokenAccounts(addresses: string[]): Promise<TokenAccountsRead> {
+    this.calls.getTokenAccounts++;
+    const accounts = new Map<string, TokenAccountRead | null>();
+    for (const a of addresses) {
+      const t = this.tokenAccounts.get(a);
+      accounts.set(a, t ? { ...t } : null);
+    }
+    return { slot: this.headSlot, accounts };
   }
 
   async getMarkets(ids: string[]): Promise<MarketsRead> {

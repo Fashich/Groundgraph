@@ -11,6 +11,8 @@ export function createIndexerMetrics(registry: prom.Registry) {
     rpc: counter('gg_indexer_rpc_calls_total', 'RPC calls by method', ['method']),
     orphan: counter('gg_indexer_orphan_events_total', 'Events skipped because their market does not exist on chain'),
     dropped: counter('gg_indexer_dropped_txs_total', 'Transactions removed because they never finalized'),
+    transfers: counter('gg_indexer_share_transfers_total', 'Outcome share moves outside the program recorded from token balances'),
+    transferChecksPostponed: counter('gg_indexer_share_transfer_checks_postponed_total', 'Balance comparisons skipped because events were not yet processed up to the read slot'),
     publishes: counter('gg_indexer_publishes_total', 'Redis publishes by channel kind', ['kind']),
     indexedSlot: gauge('gg_indexer_indexed_slot', 'Highest slot fully processed (confirmed)'),
     headSlot: gauge('gg_indexer_head_slot', 'Latest confirmed slot seen at the start of the last poll'),

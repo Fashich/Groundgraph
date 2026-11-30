@@ -4,6 +4,7 @@ import {
   sleep,
   type ChainMarket,
 } from '@groundgraph/svc-core';
+import { TOKEN_PROGRAM_ID } from '@groundgraph/sdk';
 import { type Connection, PublicKey } from '@solana/web3.js';
 
 /** One entry of getSignaturesForAddress. */
@@ -35,6 +36,20 @@ export interface MarketsRead {
   markets: Map<string, ChainMarket | null>;
 }
 
+/** One classic SPL token account as read from the chain. */
+export interface TokenAccountRead {
+  mint: string;
+  owner: string;
+  amount: bigint;
+}
+
+export interface TokenAccountsRead {
+  /** highest RPC context slot of the reads */
+  slot: number;
+  /** null: the account does not exist (closed) or is not a classic SPL token account */
+  accounts: Map<string, TokenAccountRead | null>;
+}
+
 /** Everything the indexer needs from the chain. Implemented over RPC here and by an in-memory ledger in tests. */
 export interface ChainSource {
   /** current slot at the given commitment */
@@ -46,6 +61,22 @@ export interface ChainSource {
   /** null entries mean the cluster does not know the signature */
   getSignatureStatuses(signatures: string[]): Promise<(SigStatus | null)[]>;
   getMarkets(ids: string[]): Promise<MarketsRead>;
+  /** like getSignatures, for any address (an outcome mint) */
+  getAddressSignatures(address: string, o: { before?: string; until?: string; limit: number }): Promise<SigInfo[]>;
+  /** token accounts of the given mints that the transaction touched or created; null when the node lacks the tx */
+  getTxTokenAccounts(signature: string, mints: ReadonlySet<string>): Promise<{ address: string; mint: string }[] | null>;
+  getTokenAccounts(addresses: string[]): Promise<TokenAccountsRead>;
+}
+
+/** Layout of a 165 byte classic SPL token account: mint, owner, amount (u64 little endian). */
+export function parseTokenAccount(owner: PublicKey, data: Uint8Array): TokenAccountRead | null {
+  if (!owner.equals(TOKEN_PROGRAM_ID) || data.length !== 165) return null;
+  const buf = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+  return {
+    mint: new PublicKey(buf.subarray(0, 32)).toBase58(),
+    owner: new PublicKey(buf.subarray(32, 64)).toBase58(),
+    amount: buf.readBigUInt64LE(64),
+  };
 }
 
 export async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (item: T, index: number) => Promise<R>): Promise<R[]> {
@@ -93,13 +124,49 @@ export class RpcChainSource implements ChainSource {
     return retry(() => this.connection.getSlot(commitment));
   }
 
-  async getSignatures(o: { before?: string; until?: string; limit: number }): Promise<SigInfo[]> {
+  getSignatures(o: { before?: string; until?: string; limit: number }): Promise<SigInfo[]> {
+    return this.signaturesFor(this.programId, o);
+  }
+
+  getAddressSignatures(address: string, o: { before?: string; until?: string; limit: number }): Promise<SigInfo[]> {
+    return this.signaturesFor(new PublicKey(address), o);
+  }
+
+  private async signaturesFor(address: PublicKey, o: { before?: string; until?: string; limit: number }): Promise<SigInfo[]> {
     this.onRpc('getSignaturesForAddress');
     const opts: { limit: number; before?: string; until?: string } = { limit: o.limit };
     if (o.before) opts.before = o.before;
     if (o.until) opts.until = o.until;
-    const res = await retry(() => this.connection.getSignaturesForAddress(this.programId, opts, 'confirmed'));
+    const res = await retry(() => this.connection.getSignaturesForAddress(address, opts, 'confirmed'));
     return res.map((s) => ({ signature: s.signature, slot: s.slot, failed: s.err !== null, blockTime: s.blockTime ?? null }));
+  }
+
+  async getTxTokenAccounts(signature: string, mints: ReadonlySet<string>): Promise<{ address: string; mint: string }[] | null> {
+    this.onRpc('getTransaction');
+    const tx = await retry(() => this.connection.getTransaction(signature, { maxSupportedTransactionVersion: 0, commitment: 'confirmed' }));
+    if (!tx) return null;
+    const keys = tx.transaction.message.getAccountKeys(tx.meta?.loadedAddresses ? { accountKeysFromLookups: tx.meta.loadedAddresses } : undefined);
+    const out = new Map<string, string>();
+    // pre and post balances list every token account of the transaction with its mint, including newly created ones
+    for (const b of [...(tx.meta?.preTokenBalances ?? []), ...(tx.meta?.postTokenBalances ?? [])]) {
+      if (!mints.has(b.mint)) continue;
+      const key = keys.get(b.accountIndex);
+      if (key) out.set(key.toBase58(), b.mint);
+    }
+    return [...out].map(([address, mint]) => ({ address, mint }));
+  }
+
+  async getTokenAccounts(addresses: string[]): Promise<TokenAccountsRead> {
+    const accounts = new Map<string, TokenAccountRead | null>();
+    let slot = 0;
+    for (let i = 0; i < addresses.length; i += 100) {
+      this.onRpc('getMultipleAccounts');
+      const chunk = addresses.slice(i, i + 100);
+      const res = await retry(() => this.connection.getMultipleAccountsInfoAndContext(chunk.map((a) => new PublicKey(a)), { commitment: 'confirmed' }));
+      slot = Math.max(slot, res.context.slot);
+      res.value.forEach((info, j) => accounts.set(chunk[j]!, info ? parseTokenAccount(info.owner, info.data) : null));
+    }
+    return { slot, accounts };
   }
 
   async getTransaction(signature: string): Promise<TxData | null> {

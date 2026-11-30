@@ -143,6 +143,7 @@ Types are validated with zod at start; an invalid value stops the process with a
 | `INDEXER_RECONCILE_INTERVAL_SECS` | `60` | re-read market accounts (authoritative reserves, status, fee state) |
 | `INDEXER_FINALIZE_INTERVAL_SECS` | `20` | promote confirmed rows to finalized, drop rows whose transaction vanished |
 | `INDEXER_TICK_INTERVAL_SECS` | `60` | `market_ticks` snapshot cadence for open markets |
+| `INDEXER_TRANSFER_INTERVAL_SECS` | `300` | check for outcome shares moved by plain token transfers (`0` = off), see `services/indexer/README.md` |
 | `INDEXER_BACKFILL_ON_START` | `true` | on an empty database, walk program history backwards in idle time |
 | `INDEXER_WS_NUDGE` | auto | force the `logsSubscribe` nudge on or off; auto = on when `HELIUS_API_KEY` or `RPC_WS_URL` is set |
 | `INDEXER_DROP_GRACE_SLOTS` | `64` | slots below finalized before a missing transaction counts as dropped |

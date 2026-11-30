@@ -1,6 +1,6 @@
 /**
  * Drizzle schema. Mirrors packages/db/migrations/*.sql 1:1 (0001_init.sql + 0002_services.sql + 0002_services_indexer.sql
- * + 0003_sanctions.sql + 0004_disputes.sql + 0005_model_monitor.sql).
+ * + 0003_sanctions.sql + 0004_disputes.sql + 0005_model_monitor.sql + 0006_share_transfers.sql).
  * The SQL files are the source of truth; update this file whenever a migration changes a table.
  * numeric columns are strings in JS (never lose precision), timestamptz are Date.
  */
@@ -542,6 +542,40 @@ export const modelMonitor = pgTable(
   (t) => [index('model_monitor_latest_idx').on(t.dataSource, t.windowDays, t.runAt)],
 );
 
+/** 0006 */
+export const outcomeTokenAccounts = pgTable(
+  'outcome_token_accounts',
+  {
+    address: text('address').primaryKey(),
+    marketId: text('market_id')
+      .notNull()
+      .references(() => markets.id, { onDelete: 'cascade' }),
+    side: text('side').notNull(),
+    owner: text('owner'),
+    amount: numeric('amount').notNull().default('0'),
+    readSlot: bigint('read_slot', { mode: 'number' }),
+    discoveredAt: tstz('discovered_at').notNull().default(sql`now()`),
+  },
+  (t) => [index('outcome_token_accounts_market_idx').on(t.marketId)],
+);
+
+export const shareTransfers = pgTable(
+  'share_transfers',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    wallet: text('wallet').notNull(),
+    marketId: text('market_id')
+      .notNull()
+      .references(() => markets.id, { onDelete: 'cascade' }),
+    side: text('side').notNull(),
+    delta: numeric('delta').notNull(),
+    price: numeric('price').notNull(),
+    slot: bigint('slot', { mode: 'number' }).notNull(),
+    ts: tstz('ts').notNull().default(sql`now()`),
+  },
+  (t) => [unique('share_transfers_wallet_market_id_side_slot_key').on(t.wallet, t.marketId, t.side, t.slot), index('share_transfers_market_wallet_idx').on(t.marketId, t.wallet)],
+);
+
 /** Name of every table defined above, used by the schema mirror test. */
 export const TABLE_NAMES_FOR_TEST = [
   'markets',
@@ -574,4 +608,6 @@ export const TABLE_NAMES_FOR_TEST = [
   'scored_positions',
   'sanctioned_addresses',
   'model_monitor',
+  'outcome_token_accounts',
+  'share_transfers',
 ] as const;

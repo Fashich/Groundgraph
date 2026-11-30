@@ -18,19 +18,19 @@ afterAll(async () => {
 describe('migration runner', () => {
   it('applies every migration once and records it', async () => {
     const first = await runMigrations(h.sql);
-    expect(first.applied).toEqual(['0001_init.sql', '0002_services.sql', '0002_services_indexer.sql', '0003_sanctions.sql', '0004_disputes.sql', '0005_model_monitor.sql']);
+    expect(first.applied).toEqual(['0001_init.sql', '0002_services.sql', '0002_services_indexer.sql', '0003_sanctions.sql', '0004_disputes.sql', '0005_model_monitor.sql', '0006_share_transfers.sql']);
     const second = await runMigrations(h.sql);
     expect(second.applied).toEqual([]);
-    expect(second.skipped).toEqual(['0001_init.sql', '0002_services.sql', '0002_services_indexer.sql', '0003_sanctions.sql', '0004_disputes.sql', '0005_model_monitor.sql']);
+    expect(second.skipped).toEqual(['0001_init.sql', '0002_services.sql', '0002_services_indexer.sql', '0003_sanctions.sql', '0004_disputes.sql', '0005_model_monitor.sql', '0006_share_transfers.sql']);
     const rows = await h.sql`SELECT name FROM schema_migrations ORDER BY name`;
-    expect(rows.map((r) => r.name)).toEqual(['0001_init.sql', '0002_services.sql', '0002_services_indexer.sql', '0003_sanctions.sql', '0004_disputes.sql', '0005_model_monitor.sql']);
+    expect(rows.map((r) => r.name)).toEqual(['0001_init.sql', '0002_services.sql', '0002_services_indexer.sql', '0003_sanctions.sql', '0004_disputes.sql', '0005_model_monitor.sql', '0006_share_transfers.sql']);
   });
 
   it('is safe under concurrent callers', async () => {
     await h.sql`DROP TABLE schema_migrations`;
     const results = await Promise.all([runMigrations(h.sql), runMigrations(h.sql), runMigrations(h.sql)]);
     const appliedTotal = results.reduce((n, r) => n + r.applied.length, 0);
-    expect(appliedTotal).toBe(6);
+    expect(appliedTotal).toBe(7);
   });
 });
 

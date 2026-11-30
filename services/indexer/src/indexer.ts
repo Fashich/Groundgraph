@@ -5,6 +5,7 @@ import { decodeTx, type DecodedTx } from './decode';
 import type { IndexerMetrics } from './metrics';
 import type { Publisher } from './publish';
 import { mapLimit, type ChainSource, type SigInfo } from './source';
+import { reconcileTransfers, type TransferResult } from './transfers';
 import {
   applyMarketAccount,
   applyTx,
@@ -47,6 +48,8 @@ export interface IndexerOptions {
   backfillOnStart: boolean;
   defaultLimit: bigint;
   dropGraceSlots: number;
+  /** keep watching outcome token transfers of a market this long after it resolved (default 14 days) */
+  transferResolvedWithinSecs?: number;
 }
 
 export interface IndexerDeps {
@@ -115,6 +118,8 @@ export class Indexer {
     lastPollAt: 0,
     lastError: null as string | null,
     backfillDone: false,
+    /** every program transaction up to this slot has been processed (used before comparing token balances) */
+    syncedSlot: 0,
   };
   readonly wakeup = new Wakeup();
   private mutex = new Mutex();
@@ -332,8 +337,12 @@ export class Indexer {
         }
         const newest = done[done.length - 1];
         this.state.indexedSlot = stalled ? Math.max(this.state.indexedSlot, newest?.slot ?? 0) : Math.max(head, newest?.slot ?? 0);
+        // stalled: the slot of the first unprocessed signature may hold more transactions, so only the one below it counts
+        const firstLeft = collected[collected.length - 1 - done.length];
+        this.state.syncedSlot = stalled ? Math.max(this.state.syncedSlot, (firstLeft?.slot ?? 1) - 1) : Math.max(this.state.syncedSlot, head);
       } else {
         this.state.indexedSlot = Math.max(this.state.indexedSlot, head);
+        this.state.syncedSlot = Math.max(this.state.syncedSlot, head);
         if (!cursor) await this.saveBackfill({ before: null, done: true, processed: 0 });
       }
       this.state.headSlot = head;
@@ -423,6 +432,20 @@ export class Indexer {
     if (drop.length > 0) await this.reconcile().catch((err) => this.fail('reconcile', err));
     this.d.metrics.unfinalized.set(await countUnfinalized(this.d.sql));
     return { finalized: ok.length, dropped };
+  }
+
+  /**
+   * Find outcome shares moved by plain token transfers (transfers.ts). Comparisons wait until the live poller has
+   * processed every program transaction up to the balance read and the history backfill is done.
+   */
+  async reconcileTransfers(): Promise<TransferResult> {
+    const res = await reconcileTransfers(
+      { sql: this.d.sql, source: this.d.source, log: this.d.log, now: this.now, resolvedWithinSecs: this.d.opts.transferResolvedWithinSecs ?? 14 * 86_400 },
+      async () => (this.state.backfillDone ? this.state.syncedSlot : -1),
+    );
+    this.d.metrics.transfers.inc(res.transfers.length);
+    if (res.readSlot === null && res.markets > 0) this.d.metrics.transferChecksPostponed.inc();
+    return res;
   }
 
   async snapshotTicks(): Promise<number> {
