@@ -12,6 +12,16 @@ test.describe('create market (Close kind only)', () => {
     await expect(page.getByTitle(/Touch markets are not enabled/i)).toHaveAttribute('aria-disabled', 'true');
   });
 
+  test('assets the keeper cannot settle are shown but cannot be picked', async ({ page }) => {
+    await connectWallet(page, '/create');
+    const btc = page.getByTestId('asset-BTC');
+    await expect(btc).toBeDisabled();
+    await expect(btc).toContainText('No settlement');
+    await expect(btc).toHaveAttribute('title', /would be voided/);
+    await expect(page.getByTestId('asset-SOL')).toBeEnabled();
+    await expect(page.getByTestId('asset-ETH')).toBeEnabled();
+  });
+
   test('step 1 asks for a target price, then the question previews in plain words', async ({ page }) => {
     await connectWallet(page, '/create');
     await page.getByTestId('asset-SOL').click();

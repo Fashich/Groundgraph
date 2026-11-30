@@ -431,7 +431,7 @@ export type ApiErrorCode =
  *   GET  /markets/:id/trades?cursor&limit                           -> Paged<TradeRow>
  *   GET  /markets/:id/quote?side&dir&amount&slippageBps             -> Quote   (math imported from @groundgraph/sdk, identical to the program)
  *   GET  /fair-value?asset&target&settleTs&kind&direction           -> FairValueInfo
- *   GET  /assets                                                    -> {symbol, feedId, price, ageSec}[]   (allow-listed feeds)
+ *   GET  /assets                                                    -> {symbol, feedId, price, ageSec, settleable}[]   (allow-listed feeds)
  * Transactions (require session mode=sign, ToS accepted; build UNSIGNED v0 txs)
  *   POST /tx/buy | /tx/sell BuildBuySellReq                         -> UnsignedTx
  *   POST /tx/merge          BuildMergeReq                           -> UnsignedTx

@@ -11,6 +11,7 @@ import {
   MIN_TRADE_USDC,
   numberToRaw,
   parseU64,
+  readSettleableAssets,
   RK,
   seedReserves,
   toUnsignedV0Tx,
@@ -317,6 +318,15 @@ export async function buildCreate(ctx: AppContext, sess: SessionCtx, body: Creat
   if (body.kind !== 'close') throw new ApiHttpError('bad_request', 'Touch markets are not enabled in this version. Create a Close market.', { feature: 'touch' });
   const asset = assetBySymbol(body.assetSymbol);
   if (!asset) throw new ApiHttpError('bad_request', `Unknown asset ${body.assetSymbol}`, { supported: ['SOL', 'BTC', 'ETH', 'JUP', 'WIF', 'BONK'] });
+  // a market the keeper cannot settle could only end voided (every share refunded at 0.5 USDC): do not open one
+  const settleable = await readSettleableAssets(ctx.redis);
+  if (settleable && !settleable.assets.includes(asset.symbol)) {
+    throw new ApiHttpError(
+      'bad_request',
+      `${asset.symbol} markets cannot be settled right now (the keeper settles ${settleable.assets.join(', ') || 'no asset'} with its current price source), so it would be voided. Choose ${settleable.assets.join(' or ') || 'another time'}.`,
+      { reason: 'asset_not_settleable', settleable: settleable.assets, mode: settleable.mode },
+    );
+  }
   if (body.question && BANNED.test(body.question)) {
     throw new ApiHttpError('bad_request', 'Questions use ABOVE / BELOW wording; please rephrase without gambling terms or YES/NO labels.');
   }

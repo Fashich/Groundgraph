@@ -51,7 +51,14 @@ export function CreateMarketPage() {
     }
   }, [spot, d.asset, prefilled]);
 
-  const e1 = spot == null ? (assets.isPending ? 'Loading the live price' : 'No live price for this asset right now') : validateTarget(tgt, spot);
+  const e1 =
+    row?.settleable === false
+      ? `${d.asset} markets cannot be settled with the current price source and would be voided. Pick another asset.`
+      : spot == null
+        ? assets.isPending
+          ? 'Loading the live price'
+          : 'No live price for this asset right now'
+        : validateTarget(tgt, spot);
   const dateErr = validateTiming(d.date, LIQ_MIN, now);
   const e2 = validateTiming(d.date, num(d.liq), now);
   const timingOk = !dateErr;

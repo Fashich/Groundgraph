@@ -60,7 +60,8 @@ export function AssetPicker({ assets, value, onPick, loading, error }: { assets:
           ? Array.from({ length: 6 }, (_, i) => <div key={i} className="gg-skeleton h-[62px] !rounded-[14px]" />)
           : (assets ?? []).map((a) => {
               const on = a.symbol === value;
-              const none = a.price == null;
+              const noSettle = a.settleable === false;
+              const none = a.price == null || noSettle;
               return (
                 <button
                   key={a.symbol}
@@ -70,10 +71,11 @@ export function AssetPicker({ assets, value, onPick, loading, error }: { assets:
                   disabled={none}
                   onClick={() => onPick(a.symbol)}
                   data-testid={`asset-${a.symbol}`}
+                  title={noSettle ? `${a.symbol} markets cannot be settled with the current price source, so they would be voided. Pick another asset.` : undefined}
                   className={cn('flex flex-col items-start gap-2 rounded-[14px] border p-3 text-left text-body transition-all', on ? 'border-above/60 bg-above/[0.08] shadow-[0_0_20px_rgba(44,230,214,0.15)]' : 'border-violet/[0.14] bg-white/[0.02] hover:border-violet/45', none && 'opacity-50')}
                 >
                   <span className="font-display text-[15px] font-semibold leading-none">{a.symbol}</span>
-                  <span className="font-mono text-xs font-medium leading-none tabular-nums text-muted">{a.price != null ? spotFmt(a.price) : 'No price'}</span>
+                  <span className="font-mono text-xs font-medium leading-none tabular-nums text-muted">{noSettle ? 'No settlement' : a.price != null ? spotFmt(a.price) : 'No price'}</span>
                 </button>
               );
             })}

@@ -230,6 +230,13 @@ describe('wallets, trades, fair value, assets', () => {
     expect(s.price).toBe(213.93);
     expect(s.ageSec).toBeLessThanOrEqual(2);
     expect(s.feedId).toMatch(/^[0-9a-f]{64}$/);
-    expect(r.find((a: { symbol: string }) => a.symbol === 'BTC')).toMatchObject({ price: null, ageSec: null });
+    expect(r.find((a: { symbol: string }) => a.symbol === 'BTC')).toMatchObject({ price: null, ageSec: null, settleable: null });
+  });
+
+  it('GET /assets marks what the keeper can settle once it has reported', async () => {
+    await h.redis.set('settle:assets', JSON.stringify({ assets: ['SOL', 'ETH'], mode: 'push-feed', ts: Date.now() }));
+    const r = (await get('/assets')).json() as { symbol: string; settleable: boolean | null }[];
+    expect(Object.fromEntries(r.map((a) => [a.symbol, a.settleable]))).toEqual({ SOL: true, ETH: true, BTC: false, JUP: false, WIF: false, BONK: false });
+    await h.redis.del('settle:assets');
   });
 });
