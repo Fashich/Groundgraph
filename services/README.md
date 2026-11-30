@@ -186,6 +186,7 @@ Types are validated with zod at start; an invalid value stops the process with a
 | `GET keeper:9101/healthz` | `{ ok, oracleSource, settlementMode, canSend, oracleAgeMs, settled, voided, failed }` |
 | `GET */metrics` | Prometheus text; every metric is prefixed `gg_` (`gg_indexer_*`, `gg_keeper_*`, `gg_http_*` and `gg_ws_*` on the API) plus default process metrics |
 | Redis `hb:indexer`, `hb:keeper` | heartbeat JSON refreshed every 5 s with a 30 s TTL (the API reads them) |
+| Redis `settle:assets` | `{assets, mode, ts}` written by the keeper every 5 s (TTL 120 s): what it can settle; `GET /assets` reports `settleable` and `POST /tx/create` refuses the rest (`asset_not_settleable`) |
 
 ## Tests
 

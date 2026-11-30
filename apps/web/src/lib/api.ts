@@ -99,6 +99,8 @@ export interface AssetRow {
   feedId: string;
   price: number | null;
   ageSec: number | null;
+  /** false: the keeper cannot settle this asset with its current price source (a market would end voided); null: unknown */
+  settleable?: boolean | null;
 }
 
 export interface MarketsQuery {

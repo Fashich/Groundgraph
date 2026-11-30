@@ -198,6 +198,11 @@ export class OraclePriceService {
     return this.hermes ? 'hermes' : 'push-feed';
   }
 
+  /** feeds (lowercase hex, no 0x) Hermes refused for this key so far */
+  deniedFeeds(): string[] {
+    return [...this.denied];
+  }
+
   async latest(feedIds: string[]): Promise<Map<string, PriceReading>> {
     const norm = (id: string) => id.replace(/^0x/, '').toLowerCase();
     const out = new Map<string, PriceReading>();

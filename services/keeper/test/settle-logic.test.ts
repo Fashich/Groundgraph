@@ -1,6 +1,6 @@
 import type { PriceReading } from '@groundgraph/svc-core';
 import { describe, expect, it } from 'vitest';
-import { confidenceOk, decideSettlement, escalateFee, retryDelaySecs, validateReading, type DecideInput } from '../src/settle-logic';
+import { confidenceOk, decideSettlement, escalateFee, retryDelaySecs, settleableAssets, validateReading, type DecideInput } from '../src/settle-logic';
 
 const FEED = 'ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d';
 const SETTLE = 1_800_000_000;
@@ -32,6 +32,21 @@ const base = (o: Partial<DecideInput> = {}): DecideInput => ({
   assetSupported: true,
   feedIdHex: FEED,
   ...o,
+});
+
+describe('settleableAssets', () => {
+  const feeds = [
+    { symbol: 'SOL', feedIdHex: 'aa' },
+    { symbol: 'BTC', feedIdHex: 'bb' },
+    { symbol: 'ETH', feedIdHex: 'cc' },
+  ];
+  it('push feed mode settles only the trusted push feed assets', () => {
+    expect(settleableAssets('push-feed', feeds, new Set(['SOL', 'ETH']), [])).toEqual(['SOL', 'ETH']);
+  });
+  it('Hermes mode settles every asset except feeds the key was refused for', () => {
+    expect(settleableAssets('hermes', feeds, new Set(['SOL']), [])).toEqual(['SOL', 'BTC', 'ETH']);
+    expect(settleableAssets('hermes', feeds, new Set(['SOL']), ['0xBB'])).toEqual(['SOL', 'ETH']);
+  });
 });
 
 describe('confidenceOk (mirrors programs/groundgraph math::confidence_ok)', () => {

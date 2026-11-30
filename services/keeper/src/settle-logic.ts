@@ -58,6 +58,22 @@ export interface DecideInput extends SettleParams {
 }
 
 /**
+ * Assets the keeper can settle: in push feed mode only the assets whose devnet push feeds are trusted, in Hermes mode
+ * every allow-listed asset except feeds the key was refused for (those markets would only ever be voided).
+ */
+export function settleableAssets(
+  mode: 'hermes' | 'push-feed',
+  allowListed: readonly { symbol: string; feedIdHex: string }[],
+  pushAssets: ReadonlySet<string>,
+  deniedFeeds: readonly string[],
+): string[] {
+  const denied = new Set(deniedFeeds.map((f) => f.replace(/^0x/, '').toLowerCase()));
+  return allowListed
+    .filter((a) => (mode === 'push-feed' ? pushAssets.has(a.symbol) : !denied.has(a.feedIdHex.replace(/^0x/, '').toLowerCase())))
+    .map((a) => a.symbol);
+}
+
+/**
  * Decide the next step for one market. Called repeatedly (every few seconds) until the market is resolved; every
  * answer is safe to act on more than once because the program rejects a second settle or void.
  */

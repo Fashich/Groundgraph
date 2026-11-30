@@ -1,4 +1,4 @@
-import { assetBySymbol, listAssetFeeds, parseU64 } from '@groundgraph/svc-core';
+import { assetBySymbol, listAssetFeeds, parseU64, readSettleableAssets } from '@groundgraph/svc-core';
 import type { Quote } from '@groundgraph/sdk/api-types';
 import type { FastifyPluginAsync } from 'fastify';
 import { type ZodTypeProvider } from 'fastify-type-provider-zod';
@@ -171,11 +171,14 @@ export const marketRoutes = (ctx: AppContext): FastifyPluginAsync => async (inst
   app.get('/assets', { schema: { tags: ['markets'], response: { 200: z.array(AssetSchema) } } }, async () => {
     const nowSec = ctx.now().getTime() / 1000;
     const list = await allOracles(ctx);
+    const settle = await readSettleableAssets(ctx.redis);
     return list.map(({ asset, snap }) => ({
       symbol: asset.symbol,
       feedId: asset.feedIdHex,
       price: snap ? snap.price : null,
       ageSec: snap ? Math.max(0, Math.round(nowSec - snap.publishTs)) : null,
+      // null: no keeper has reported what it can settle (not running, or dry run), so creation is not restricted
+      settleable: settle ? settle.assets.includes(asset.symbol) : null,
     }));
   });
   void listAssetFeeds;

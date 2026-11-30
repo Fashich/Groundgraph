@@ -282,6 +282,20 @@ describe('POST /tx/create', () => {
     expect(await h.redis.get(`q:pending:${j.marketId}`)).toBe('SOL above or below $250 at the close?');
   });
 
+  it('refuses an asset the keeper cannot settle, and does not restrict creation when no keeper has reported', async () => {
+    await setOracle(h, 'BTC');
+    // nothing reported (keeper down or dry run): BTC passes the settlement check
+    expect((await post('/tx/create', s.cookie, body({ assetSymbol: 'BTC', targetPrice: 60_000 }))).statusCode).toBe(200);
+    await h.redis.set('settle:assets', JSON.stringify({ assets: ['SOL', 'ETH'], mode: 'push-feed', ts: h.nowMs() }));
+    const r = await post('/tx/create', s.cookie, body({ assetSymbol: 'BTC', targetPrice: 60_000 }));
+    expect(r.statusCode).toBe(400);
+    expect(r.json().error).toMatchObject({ code: 'bad_request', details: { reason: 'asset_not_settleable', settleable: ['SOL', 'ETH'], mode: 'push-feed' } });
+    expect(r.json().error.message).toMatch(/BTC markets cannot be settled/);
+    // SOL passes the settlement check (it may still meet the daily limit, which the first create used up)
+    expect((await post('/tx/create', s.cookie, body())).json().error?.details?.reason).not.toBe('asset_not_settleable');
+    await h.redis.del('settle:assets');
+  });
+
   it('seeds at the model fair value when p0Bps is omitted', async () => {
     const r = await post('/tx/create', s.cookie, body({ p0Bps: undefined }));
     expect(r.statusCode).toBe(200);

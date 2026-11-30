@@ -501,7 +501,8 @@ route('GET', '/fair-value', (c) => {
   if (!(target > 0) || Number.isNaN(settle)) throw new ApiFail(400, 'bad_request', 'target and settleTs are required');
   return state.fairValue(String(q.get('asset') || 'SOL'), target, settle, String(q.get('kind') || 'close'), String(q.get('direction') || 'up'));
 });
-route('GET', '/assets', () => ASSETS.map((a) => ({ symbol: a.symbol, feedId: a.feedId, price: state.assetPrice(a.symbol), ageSec: 2 + Math.floor((Date.now() / 1000) % 5) })));
+// like a keyless keeper on devnet: only SOL and ETH can be settled from the on-chain push feeds
+route('GET', '/assets', () => ASSETS.map((a) => ({ symbol: a.symbol, feedId: a.feedId, price: state.assetPrice(a.symbol), ageSec: 2 + Math.floor((Date.now() / 1000) % 5), settleable: a.symbol === 'SOL' || a.symbol === 'ETH' })));
 
 /* transactions */
 route('POST', '/tx/buy', (c) => {

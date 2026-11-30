@@ -174,7 +174,7 @@ export const UnsignedTxSchema = z.object({
   marketId: z.string().optional(),
 }) as unknown as z.ZodType<T.UnsignedTx & { marketId?: string }>;
 
-export const AssetSchema = z.object({ symbol: z.string(), feedId: z.string(), price: z.number().nullable(), ageSec: z.number().nullable() });
+export const AssetSchema = z.object({ symbol: z.string(), feedId: z.string(), price: z.number().nullable(), ageSec: z.number().nullable(), settleable: z.boolean().nullable() });
 
 /* ------------------------------ requests ------------------------------ */
 

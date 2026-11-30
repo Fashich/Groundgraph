@@ -10,6 +10,7 @@ import {
   PROGRAM_ID,
   PushFeedReader,
   RK,
+  type SettleableAssets,
   RpcChainReader,
   startMetricsServer,
   writeHeartbeat,
@@ -25,6 +26,7 @@ import { DryRunPoster, RpcPoster, type Poster } from './poster';
 import { runLoops, type Loop } from './run';
 import { refreshSanctions } from './sanctions';
 import { SettleLoop } from './settle';
+import { settleableAssets } from './settle-logic';
 
 async function main(): Promise<void> {
   const cfg = loadConfig();
@@ -200,6 +202,12 @@ async function main(): Promise<void> {
           { service: 'keeper', ts: lastBeat, oracleSource: oracle.primary, settlementMode: cfg.settlementMode, canSend, lastOracleAt: oracleLoop.lastSuccessMs, settled: settle.stats.settled, voided: settle.stats.voided },
           30,
         );
+        // what this keeper can settle, for the API's create check and the Create page; a dry-run keeper settles
+        // nothing and says nothing (the API then does not restrict creation)
+        if (canSend) {
+          const payload: SettleableAssets = { assets: settleableAssets(cfg.settlementMode, listAssetFeeds(), cfg.pushAssets, oracle.deniedFeeds()), mode: cfg.settlementMode, ts: lastBeat };
+          await redis.set(RK.settleableAssets, JSON.stringify(payload), 'EX', 120);
+        }
       },
     },
   ];

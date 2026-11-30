@@ -38,7 +38,27 @@ export const RK = {
   faucetWallet: (wallet: string, day: string) => `faucet:w:${wallet}:${day}`,
   faucetIp: (ip: string, day: string) => `faucet:ip:${ip}:${day}`,
   settleLock: (marketId: string) => `lock:settle:${marketId}`,
+  /** assets the running keeper can settle right now (JSON SettleableAssets), written by the keeper every few seconds, TTL 120s */
+  settleableAssets: 'settle:assets',
 } as const;
+
+/** What the keeper can settle: push feed mode covers its push feed assets only, Hermes mode every asset its key is granted. */
+export interface SettleableAssets {
+  assets: string[];
+  mode: 'hermes' | 'push-feed';
+  ts: number; // unix ms
+}
+
+export async function readSettleableAssets(redis: Redis): Promise<SettleableAssets | null> {
+  const raw = await redis.get(RK.settleableAssets).catch(() => null);
+  if (!raw) return null;
+  try {
+    const v = JSON.parse(raw) as SettleableAssets;
+    return Array.isArray(v.assets) ? v : null;
+  } catch {
+    return null;
+  }
+}
 
 /** Pub/sub channels. Payload is JSON `{ type: 'delta' | 'snapshot', data }`. API instances fan these out to WebSocket clients. */
 export const CH = {
