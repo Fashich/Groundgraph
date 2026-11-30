@@ -57,3 +57,28 @@ groups:
         annotations:
           summary: 'the OFAC SDN list has not been refreshed for {{ $value | humanizeDuration }}'
           description: 'Screening still uses the last stored list. The keeper downloads OFAC_SDN_URL every OFAC_REFRESH_HOURS; check `docker compose logs keeper` for the download error.'
+
+      # Model monitoring (services/scorer/scorer/monitor.py), written nightly by the scorer and exported by the keeper.
+      - alert: RadarWorseThanMarket
+        expr: max by (source, window) (gg_model_brier_diff_ci_low) > 0
+        for: 1h
+        labels: { severity: warning }
+        annotations:
+          summary: 'the radar ({{ $labels.source }}) was less accurate than the pool price on markets settled in the last {{ $labels.window }}'
+          description: 'Brier radar minus Brier pool, 24 hours before settlement, is above 0 across its whole 95% interval (at least 20 markets). The radar shown to users is worse than the price it is compared with: check model_monitor, the drift alert and the last retrain before trusting it.'
+
+      - alert: ModelFeatureDrift
+        expr: max by (source) (gg_model_feature_psi_max) > 0.25
+        for: 6h
+        labels: { severity: warning }
+        annotations:
+          summary: 'wallet features ({{ $labels.source }}) drifted from the model test population (largest PSI {{ printf "%.2f" $value }})'
+          description: 'A PSI above 0.25 means the held out metrics in MODEL_CARD.md no longer describe the wallets being scored. gg_model_feature_psi shows which feature moved; retrain (python -m scorer train) once the shift is understood.'
+
+      - alert: ModelMonitorStale
+        expr: time() - max(gg_model_monitor_timestamp_seconds) > 2 * 86400
+        for: 1h
+        labels: { severity: warning }
+        annotations:
+          summary: 'the model monitor has not run for {{ $value | humanizeDuration }}'
+          description: 'The scorer writes model_monitor every TRACK_RECORD_INTERVAL_S (one day). Check `docker compose logs scorer` for failing ticks.'

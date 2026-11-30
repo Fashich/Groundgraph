@@ -157,6 +157,14 @@ def render_model_card(ds: Dataset, params: Params, tr: TrainResult, track: Track
             f"(cross fitted {_f(track.extra.get('calibrated_oof_brier'), 4)} against raw {_f(track.extra.get('raw_brier'), 4)}, or fewer than {params.radar_calibration_min} markets), "
             f"so the identity mapping is used and the radar probability is the raw formula output.")
     add("")
+    add("## Monitoring after deployment")
+    add("")
+    add("The numbers above are an out-of-time backtest: the model is trained on the train period and scored on the test period after the embargo, with the same code for every data source. Once the model runs, `scorer/monitor.py` checks it on data it never saw, every night (`python -m scorer monitor` runs it by hand), and appends the result to `model_monitor`:")
+    add("")
+    add("* Live calibration: for each Groundgraph market settled in the last 30 and 90 days, the radar that was shown 24 hours before settlement against the outcome, next to the pool price at the same moment. Brier score, expected calibration error and a 95% bootstrap interval of (Brier radar minus Brier pool) once at least 20 markets had a ready radar. Markets where the radar was still building count towards coverage only.")
+    add("* Feature drift: training stores the distribution of the five head features over the held out test snapshots as decile bins. Every hourly run measures the population stability index (PSI) of the current snapshot against it; below 0.1 is stable, 0.1 to 0.25 a moderate shift, above 0.25 means the held out results no longer describe the wallets being scored.")
+    add("* Alerts (Prometheus, exported by the keeper): RadarWorseThanMarket when the whole Brier interval is above 0, ModelFeatureDrift when the largest PSI stays above 0.25 for 6 hours, ModelMonitorStale when no run was recorded for two days.")
+    add("")
     add("## Known failure modes")
     add("")
     add("* Sybil and copy trading: wallets funded by one source that copy a profitable leader look like several independent smart wallets. "

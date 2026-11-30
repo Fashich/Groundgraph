@@ -45,6 +45,8 @@ def build_parser() -> argparse.ArgumentParser:
     add_common(rd)
     tr = sub.add_parser("track-record", help="nightly backtest with the stored model")
     add_common(tr)
+    mo = sub.add_parser("monitor", help="live radar calibration on settled markets and feature drift, appended to model_monitor")
+    add_common(mo)
     lp = sub.add_parser("loop", help="docker entrypoint: radar every minute, hourly run, weekly retrain, nightly track record")
     add_common(lp)
     hp = sub.add_parser("helius-probe", help="check HELIUS_API_KEY and the live response format: about 101 credits, writes nothing")
@@ -103,6 +105,9 @@ def main(argv: list[str] | None = None, env: dict | None = None) -> int:
         if args.cmd == "track-record":
             res = pipeline.track_record_only(conn, settings, params, source, now)
             print(json.dumps({"n_markets": res.n_markets, "brier_radar": res.brier_radar, "brier_market": res.brier_market}, indent=2))
+            return 0
+        if args.cmd == "monitor":
+            print(json.dumps(pipeline.monitor_job(conn, settings, params, now), indent=2, default=str))
             return 0
         if args.cmd == "loop":
             conn.close()

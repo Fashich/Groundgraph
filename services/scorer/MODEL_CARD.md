@@ -83,6 +83,13 @@ The Track record page is a backtest on virtual markets built from price history,
 * Expected calibration error (10 equal width bins, weighted mean |predicted - observed|): radar 0.0410, market 0.0372. Lower is better; with 123 markets and most of them near 0 or 1 this number is dominated by a few bins and is not precise.
 * Calibration: an isotonic regression is only adopted when it lowers the cross fitted Brier score of the raw radar. Here it did not (cross fitted 0.0540 against raw 0.0488, or fewer than 60 markets), so the identity mapping is used and the radar probability is the raw formula output.
 
+## Monitoring after deployment
+
+The numbers above are an out-of-time backtest: the model is trained on the train period and scored on the test period after the embargo, with the same code for every data source. Once the model runs, `scorer/monitor.py` checks it on data it never saw, every night (`python -m scorer monitor` runs it by hand), and appends the result to `model_monitor`:
+
+* Live calibration: for each Groundgraph market settled in the last 30 and 90 days, the radar that was shown 24 hours before settlement against the outcome, next to the pool price at the same moment. Brier score, expected calibration error and a 95% bootstrap interval of (Brier radar minus Brier pool) once at least 20 markets had a ready radar. Markets where the radar was still building count towards coverage only.
+* Feature drift: training stores the distribution of the five head features over the held out test snapshots as decile bins. Every hourly run measures the population stability index (PSI) of the current snapshot against it; below 0.1 is stable, 0.1 to 0.25 a moderate shift, above 0.25 means the held out results no longer describe the wallets being scored.
+* Alerts (Prometheus, exported by the keeper): RadarWorseThanMarket when the whole Brier interval is above 0, ModelFeatureDrift when the largest PSI stays above 0.25 for 6 hours, ModelMonitorStale when no run was recorded for two days.
 ## Known failure modes
 
 * Sybil and copy trading: wallets funded by one source that copy a profitable leader look like several independent smart wallets. Flagged wallets sharing a non hub funder within 2 hops (at least 3) form a cluster that the radar counts as one wallet at x0.5 weight, so funding more clones buys no more influence than holding the same capital in one wallet, and clones alone never make a market ready. Operators that fund through more hops or through exchanges are not caught.

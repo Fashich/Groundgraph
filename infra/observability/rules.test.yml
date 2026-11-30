@@ -134,3 +134,58 @@ tests:
         values: '0x70'
     alert_rule_test:
       - { eval_time: 65m, alertname: SanctionsListStale, exp_alerts: [] }
+
+  # Live calibration: the radar is reliably worse than the pool over 30 days; the 90 day interval still straddles 0.
+  - interval: 5m
+    input_series:
+      - series: 'gg_model_brier_diff_ci_low{job="keeper",service="keeper",source="helius-mainnet",window="30d"}'
+        values: '0.004x20'
+      - series: 'gg_model_brier_diff_ci_low{job="keeper",service="keeper",source="helius-mainnet",window="90d"}'
+        values: '-0.002x20'
+    alert_rule_test:
+      - { eval_time: 30m, alertname: RadarWorseThanMarket, exp_alerts: [] } # pending: 30m of the 1h
+      - eval_time: 65m
+        alertname: RadarWorseThanMarket
+        exp_alerts:
+          - exp_labels: { severity: warning, source: helius-mainnet, window: 30d }
+            exp_annotations:
+              summary: 'the radar (helius-mainnet) was less accurate than the pool price on markets settled in the last 30d'
+              description: 'Brier radar minus Brier pool, 24 hours before settlement, is above 0 across its whole 95% interval (at least 20 markets). The radar shown to users is worse than the price it is compared with: check model_monitor, the drift alert and the last retrain before trusting it.'
+
+  # Feature drift: PSI 0.31 for more than 6 hours alerts; 0.2 (moderate) never does.
+  - interval: 1m
+    input_series:
+      - series: 'gg_model_feature_psi_max{job="keeper",service="keeper",source="helius-mainnet"}'
+        values: '0.31x480'
+      - series: 'gg_model_feature_psi_max{job="keeper",service="keeper",source="demo-synthetic"}'
+        values: '0.2x480'
+    alert_rule_test:
+      - { eval_time: 5h, alertname: ModelFeatureDrift, exp_alerts: [] }
+      - eval_time: 7h
+        alertname: ModelFeatureDrift
+        exp_alerts:
+          - exp_labels: { severity: warning, source: helius-mainnet }
+            exp_annotations:
+              summary: 'wallet features (helius-mainnet) drifted from the model test population (largest PSI 0.31)'
+              description: 'A PSI above 0.25 means the held out metrics in MODEL_CARD.md no longer describe the wallets being scored. gg_model_feature_psi shows which feature moved; retrain (python -m scorer train) once the shift is understood.'
+
+  # The monitor last ran 3 days before t=0 (259,200 s); a fresh run never alerts.
+  - interval: 1m
+    input_series:
+      - series: 'gg_model_monitor_timestamp_seconds{job="keeper",service="keeper",source="helius-mainnet"}'
+        values: '-259200x70'
+    alert_rule_test:
+      - { eval_time: 30m, alertname: ModelMonitorStale, exp_alerts: [] }
+      - eval_time: 65m
+        alertname: ModelMonitorStale
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: 'the model monitor has not run for 3d 1h 5m 0s'
+              description: 'The scorer writes model_monitor every TRACK_RECORD_INTERVAL_S (one day). Check `docker compose logs scorer` for failing ticks.'
+  - interval: 1m
+    input_series:
+      - series: 'gg_model_monitor_timestamp_seconds{job="keeper",service="keeper",source="helius-mainnet"}'
+        values: '0+60x70'
+    alert_rule_test:
+      - { eval_time: 65m, alertname: ModelMonitorStale, exp_alerts: [] }
