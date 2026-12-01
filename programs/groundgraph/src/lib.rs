@@ -1,7 +1,7 @@
 //! Groundgraph: non-custodial ABOVE/BELOW price markets on Solana, settled by Pyth.
 //!
-//! Phase 1 scope: config, feed allowlist, Close markets, buy / sell / merge, settle_close, void_market, redeem,
-//! remove_liquidity (post settlement), events and a pause switch. See `docs/AMM.md` for the math and
+//! Scope: config, feed allowlist, Close markets, buy / sell / merge, add_liquidity (while trading), settle_close,
+//! void_market, redeem, remove_liquidity (post settlement), events and a pause switch. See `docs/AMM.md` for the math and
 //! `docs/THREAT_MODEL.md` for the security notes.
 #![allow(clippy::result_large_err)]
 
@@ -81,5 +81,9 @@ pub mod groundgraph {
 
     pub fn remove_liquidity(ctx: Context<RemoveLiquidity>, lp_amount: u64) -> Result<()> {
         instructions::redeem::handle_remove_liquidity(ctx, lp_amount)
+    }
+
+    pub fn add_liquidity(ctx: Context<AddLiquidity>, usdc_in: u64, min_lp_out: u64) -> Result<()> {
+        instructions::liquidity::handle_add_liquidity(ctx, usdc_in, min_lp_out)
     }
 }

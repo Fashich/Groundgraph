@@ -178,9 +178,42 @@ virtual `ra` tokens are the ones nobody holds, so the vault holds `N` USDC of wh
 `void_market` (anyone) is possible once `now >= settle_ts + 3600` while the market is still Open, which is the escape hatch for
 a missing or invalid oracle update. Voided markets pay both sides at 0.5 USDC per share.
 
+### Deposits into an open pool
+
+`add_liquidity(usdc_in, min_lp_out)` (anyone, while Open and before `trading_end_ts`, blocked while paused, at least 1 USDC)
+lets a provider join after creation. With `S` the LP mint supply:
+
+```
+mx      = max(ra, rb)
+d       = floor(usdc_in * mx / (mx + F))        d complete sets are minted into the vault (N += d)
+fee_in  = usdc_in - d                           joins the fee pool (F += fee_in)
+ra     += ceil(ra * d / mx);   rb += ceil(rb * d / mx)
+lp_out  = floor(S * d / mx)                     LP tokens to the depositor (at least min_lp_out)
+```
+
+The depositor also receives the `d - ceil(r * d / mx)` tokens of each side that the pool did not keep: none of the side with
+the larger reserve, and `d * (mx - r_min) / mx` (rounded) of the other.
+
+With `f = 1 + d / mx`, the reserves, the fee pool and the LP supply all grow by `f`. Every LP claim formula above is linear in
+`(ra, rb, F)` (the void claim is `F + floor((ra + rb) / 2)`), so the claim per LP token is the same before and after the deposit
+in all three outcomes, and the price `rb / (ra + rb)` does not move. Fees earned before the deposit stay with the earlier
+providers because the depositor pays `fee_in = d * F / mx` into the fee pool for them. Valued at the pool price, the LP tokens
+plus the returned shares are worth exactly `usdc_in` (before rounding), so a deposit is fair at the price it lands at; after
+that the provider is a counterparty to every trade like the creator. Rounding (reserves up, LP tokens down) favors the
+providers who were already there.
+
+Tests: the property test `prop_add_liquidity_scales_claims_without_dilution` (4000 cases) checks set conservation, a price move
+of at most 1 bp, a claim per LP token that never falls in any outcome and the bounds of the newcomer's slice;
+`tests/tests/liquidity.rs` checks the program against the quote and the event, a vault that drains to exactly zero after
+settlement with depositors, at most one base unit left per redemption after a void, and every rejection; the adversarial fuzzer
+adds deposits and checks after each that no LP token lost value.
+
+There is no per-provider fee accounting on chain. The indexer reports `lp_positions.fees_earned` as the wallet's share of the
+fee pool by the LP tokens it was minted, minus the `fee_in` it paid (services/indexer/README.md).
+
 ## 7. Bit-exact parity with the SDK
 
-* `cargo test -p groundgraph --lib parity` writes `packages/sdk/test/vectors.json` (2000+ cases covering buy, sell, seeding, fee components, EMA, LP math and price comparison) and `packages/sdk/test/account-samples.json` (Market, Config and Feed account bytes with their decoded fields).
+* `cargo test -p groundgraph --lib parity` writes `packages/sdk/test/vectors.json` (2000+ cases covering buy, sell, seeding, fee components, EMA, LP math, deposits and price comparison) and `packages/sdk/test/account-samples.json` (Market, Config and Feed account bytes with their decoded fields).
 * `pnpm --filter @groundgraph/sdk test` consumes both files and asserts exact equality of every field, so a quote computed in the browser equals the fill on chain.
 * The LiteSVM end to end test and `scripts/smoke-devnet.ts` re-check this against the real program: the SDK simulation must equal the Trade event, the token balance deltas and the resulting Market account.
 
@@ -191,16 +224,17 @@ Targets: `create_market` below 400k, trades below 200k.
 
 | Instruction | Calls | Min CU | Max CU |
 |---|---|---|---|
-| initialize_config | 1 | 16,752 | 16,752 |
-| allow_feed | 1 | 14,429 | 14,429 |
-| create_market | 2 | 120,350 | 136,854 |
-| buy | 14 | 17,931 | 18,432 |
-| sell | 2 | 19,200 | 19,696 |
-| merge | 2 | 15,830 | 15,832 |
-| settle_close | 1 | 12,819 | 12,819 |
-| void_market | 1 | 7,928 | 7,928 |
-| redeem | 2 | 13,599 | 13,604 |
-| remove_liquidity | 2 | 13,630 | 13,632 |
+| initialize_config | 1 | 16,686 | 16,686 |
+| allow_feed | 1 | 14,280 | 14,280 |
+| create_market | 2 | 117,491 | 127,995 |
+| buy | 14 | 17,878 | 18,379 |
+| sell | 2 | 19,148 | 19,644 |
+| merge | 2 | 15,899 | 15,901 |
+| add_liquidity | 2 | 22,022 | 22,026 |
+| settle_close | 1 | 12,547 | 12,547 |
+| void_market | 1 | 7,794 | 7,794 |
+| redeem | 2 | 13,607 | 13,612 |
+| remove_liquidity | 2 | 13,639 | 13,641 |
 
 Transactions built by the SDK also contain idempotent associated token account creations (about 4k CU each) and compute budget
 instructions, so on-cluster totals are a few thousand units higher (the devnet smoke test records them in
@@ -212,6 +246,7 @@ the 2^62 reserve limit.
 | Limit | Value |
 |---|---|
 | minimum buy | 1 USDC |
+| minimum deposit (add_liquidity) | 1 USDC |
 | minimum sell proceeds (before fee) | 0.01 USDC |
 | opening price | 2% to 98% |
 | minimum liquidity | `config.min_liquidity` (100 USDC default) |

@@ -24,6 +24,7 @@ fn compute_unit_report() {
         env.buy("alice", m, "below", 25 * USDC, 0).must();
         let n2 = env.shares_of(&alice, &m.above).min(env.shares_of(&alice, &m.below)).max(n);
         env.merge("alice", m, n2 / 2).must();
+        env.add_liquidity("bob", m, 200 * USDC, 1).must();
     }
     // Settle one market, void the other.
     env.set_time(s.settle_ts);
@@ -43,7 +44,7 @@ fn compute_unit_report() {
 
     let max = |k: &str| *env.cu.get(k).unwrap_or_else(|| panic!("no samples for {k}")).iter().max().unwrap();
     assert!(max("create_market") < CREATE_LIMIT, "create_market {} CU", max("create_market"));
-    for k in ["buy", "sell", "merge", "redeem", "remove_liquidity", "settle_close", "void_market", "initialize_config", "allow_feed"] {
+    for k in ["buy", "sell", "merge", "redeem", "add_liquidity", "remove_liquidity", "settle_close", "void_market", "initialize_config", "allow_feed"] {
         assert!(max(k) < TRADE_LIMIT, "{k} used {} CU", max(k));
     }
 }

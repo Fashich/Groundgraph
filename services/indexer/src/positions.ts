@@ -7,7 +7,8 @@
  * - sell / redeem: cost is released in proportion to the shares given up; realized += proceeds - released cost
  * - merge:  burns m of each side for m USDC. The proceeds are split between the sides in proportion to the cost each
  *           side released (50/50 when both released nothing). realized per side = its proceeds - its released cost
- * - seed:   the market creator receives outcome shares at creation. They are carried at the initial pool price.
+ * - seed:   outcome shares the program mints to a liquidity provider: the creator's at creation, and on a deposit into an
+ *           open pool the tokens the pool does not keep. They are carried at the pool price of that moment.
  * - transfer: shares moved outside the program (an SPL transfer between wallets, found by comparing token balances
  *           with the events). Arriving shares are carried at the price of their side when the move was detected;
  *           leaving shares release their cost in proportion, with no realized result, because nothing was sold.

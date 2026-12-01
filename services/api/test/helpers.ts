@@ -48,6 +48,8 @@ export class FakeChain implements ChainReader {
   };
   feeds = new Map<string, ChainFeed>();
   balances = new Map<string, bigint | null>();
+  /** mint -> supply (the LP mint of a market); unknown mints read as null */
+  supplies = new Map<string, bigint>();
   defaultBalance: bigint | null = 100_000_000_000n;
   simResult: SimulationResult = { err: null, logs: [] };
   simulated: VersionedTransaction[] = [];
@@ -72,6 +74,10 @@ export class FakeChain implements ChainReader {
   }
   async getTokenBalance(owner: string, mint: string) {
     return this.balances.has(`${owner}:${mint}`) ? this.balances.get(`${owner}:${mint}`)! : this.defaultBalance;
+  }
+  async getMintSupply(mint: string) {
+    if (this.failReads) throw new Error('rpc down');
+    return this.supplies.get(mint) ?? null;
   }
   async simulate(tx: VersionedTransaction) {
     this.simulated.push(tx);

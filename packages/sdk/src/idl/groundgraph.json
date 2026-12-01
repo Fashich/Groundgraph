@@ -8,6 +8,119 @@
   },
   "instructions": [
     {
+      "name": "add_liquidity",
+      "discriminator": [
+        181,
+        157,
+        89,
+        67,
+        143,
+        182,
+        52,
+        72
+      ],
+      "accounts": [
+        {
+          "name": "user",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "market",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  97,
+                  114,
+                  107,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market.creator",
+                "account": "Market"
+              },
+              {
+                "kind": "account",
+                "path": "market.nonce",
+                "account": "Market"
+              }
+            ]
+          }
+        },
+        {
+          "name": "vault",
+          "writable": true
+        },
+        {
+          "name": "above_mint",
+          "writable": true
+        },
+        {
+          "name": "below_mint",
+          "writable": true
+        },
+        {
+          "name": "lp_mint",
+          "writable": true
+        },
+        {
+          "name": "user_usdc",
+          "writable": true
+        },
+        {
+          "name": "user_above",
+          "writable": true
+        },
+        {
+          "name": "user_below",
+          "writable": true
+        },
+        {
+          "name": "user_lp",
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ],
+      "args": [
+        {
+          "name": "usdc_in",
+          "type": "u64"
+        },
+        {
+          "name": "min_lp_out",
+          "type": "u64"
+        }
+      ]
+    },
+    {
       "name": "allow_feed",
       "discriminator": [
         157,
@@ -1218,6 +1331,19 @@
       ]
     },
     {
+      "name": "LiquidityAdded",
+      "discriminator": [
+        154,
+        26,
+        221,
+        108,
+        238,
+        64,
+        217,
+        161
+      ]
+    },
+    {
       "name": "LiquidityChanged",
       "discriminator": [
         132,
@@ -1826,6 +1952,77 @@
           {
             "name": "trading_close_secs",
             "type": "u32"
+          }
+        ]
+      }
+    },
+    {
+      "name": "LiquidityAdded",
+      "docs": [
+        "A deposit into an open pool (add_liquidity). LiquidityChanged keeps describing creation and post-settlement exits."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "market",
+            "type": "pubkey"
+          },
+          {
+            "name": "wallet",
+            "type": "pubkey"
+          },
+          {
+            "name": "usdc_in",
+            "docs": [
+              "everything the depositor paid"
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "into_sets",
+            "docs": [
+              "of which became complete sets"
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "fee_in",
+            "docs": [
+              "of which topped up the fee pool"
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "lp_out",
+            "type": "u64"
+          },
+          {
+            "name": "shares_above",
+            "docs": [
+              "outcome tokens sent to the depositor"
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "shares_below",
+            "type": "u64"
+          },
+          {
+            "name": "reserve_above",
+            "type": "u64"
+          },
+          {
+            "name": "reserve_below",
+            "type": "u64"
+          },
+          {
+            "name": "price_after_bps",
+            "type": "u32"
+          },
+          {
+            "name": "ts",
+            "type": "i64"
           }
         ]
       }

@@ -16,6 +16,7 @@ import { useIsMobile, useNow } from '@/lib/hooks';
 import { flaggedLean, medianLead, radarFavors, sortWallets, type TradeTab } from '@/lib/market';
 import { useMarket, useMarketWallets, usePositions } from '@/lib/queries';
 import { DetailTabs, type DetailTab } from './DetailTabs';
+import { LiquidityPanel } from './LiquidityPanel';
 import { MarketHeader } from './MarketHeader';
 import { MiniGraph } from './MiniGraph';
 import { PriceChart, type Tf } from './PriceChart';
@@ -106,6 +107,7 @@ export function MarketDetailPage({ id }: { id: string }) {
         <aside className="flex min-w-0 flex-[1_1_300px] flex-col gap-5 min-[900px]:sticky min-[900px]:top-[84px]">
           {mobile ? null : panel}
           <YourPosition m={m} positions={mine} onSell={(side, shares) => startTrade(side, 'sell', String(Math.floor(shares * 100) / 100))} onAddMore={(side) => startTrade(side, 'buy')} />
+          <LiquidityPanel m={m} />
           <MiniGraph marketId={m.id} members={members} selected={sel} onSelect={pickWallet} />
         </aside>
       </div>

@@ -15,10 +15,10 @@ pnpm --filter @groundgraph/api test          # 12 files + test/e2e.test.ts, real
 | Area | Endpoints |
 |---|---|
 | Auth (SIWS) | `POST /auth/nonce`, `POST /auth/verify`, `POST /auth/view` (read-only session for any address), `POST /auth/logout`, `GET /auth/session`, `POST /auth/tos` |
-| Markets | `GET /markets` (filters, sort, cursor `o:<offset>`), `GET /markets/:id`, `GET /markets/:id/trades`, `GET /markets/:id/wallets`, `GET /markets/:id/quote`, `GET /fair-value`, `GET /assets` |
+| Markets | `GET /markets` (filters, sort, cursor `o:<offset>`), `GET /markets/:id`, `GET /markets/:id/trades`, `GET /markets/:id/wallets`, `GET /markets/:id/quote`, `GET /markets/:id/lp-quote` (a deposit, program math on the on-chain pool and LP supply), `GET /fair-value`, `GET /assets` |
 | Radar | `GET /radar/wallets`, `GET /wallets/:addr`, `GET /track-record/latest`, `POST /flags/dispute` |
-| Account | `GET /me`, `GET /me/positions?tab=open\|redeem\|resolved`, `GET /me/activity`, `PUT /me/settings`, `POST /me/break`, `POST /me/watch/:marketId`, `POST /me/track/:wallet`, `GET /me/disputes` |
-| Unsigned transactions | `POST /tx/buy`, `/tx/sell`, `/tx/merge`, `/tx/redeem`, `/tx/create` (the wallet signs; amounts are base-unit strings) |
+| Account | `GET /me`, `GET /me/positions?tab=open\|redeem\|resolved`, `GET /me/lp` (LP tokens, pool share, fees earned, what a withdrawal pays), `GET /me/activity`, `PUT /me/settings`, `POST /me/break`, `POST /me/watch/:marketId`, `POST /me/track/:wallet`, `GET /me/disputes` |
+| Unsigned transactions | `POST /tx/buy`, `/tx/sell`, `/tx/merge`, `/tx/redeem`, `/tx/create`, `/tx/add-liquidity`, `/tx/remove-liquidity` (the wallet signs; amounts are base-unit strings). A deposit is geofenced and counts against the daily limit like a buy; a withdrawal, like every exit, is never blocked |
 | Blinks | `GET /actions.json`, `GET\|POST /actions/m/:id` (POST needs a prior ToS acceptance for the wallet) |
 | Images | `GET /og/m/:file` (SVG to PNG, Inter font bundled) |
 | Ops | `GET /health`, `GET /metrics`, `POST /webhooks/helius` (only when `HELIUS_WEBHOOK_SECRET` is set), `POST /faucet/usdc` (devnet and only when `FAUCET_KEYPAIR` is set) |

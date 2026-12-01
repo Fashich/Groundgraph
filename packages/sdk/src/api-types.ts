@@ -187,6 +187,30 @@ export interface Quote {
   warnings: string[];
 }
 
+/** A deposit into an open pool (add_liquidity), computed with the program's math. */
+export interface LpQuote {
+  marketId: string;
+  /** USDC you pay */
+  usdcIn: U64;
+  /** the part that becomes complete sets in the pool */
+  intoSets: U64;
+  /** the part that tops up the fee pool: fees the pool earned before you joined stay with the earlier providers */
+  feeIn: U64;
+  lpOut: U64;
+  /** with slippage tolerance applied; pass this as the on-chain min_lp_out */
+  minLpOut: U64;
+  slippageBps: number;
+  /** outcome tokens sent back to you: the pool keeps the side with the larger reserve whole, so one of these is 0 */
+  sharesAbove: U64;
+  sharesBelow: U64;
+  /** ABOVE price, unchanged by the deposit (to the basis point) */
+  priceAbove: number;
+  /** your share of all LP tokens after the deposit, 0..1 (LP tokens you already hold included) */
+  poolShareAfter: number;
+  /** UI warnings: 'break_active' | 'daily_limit' | 'large_vs_balance' */
+  warnings: string[];
+}
+
 export interface UnsignedTx {
   /** base64 of a serialized, UNSIGNED v0 VersionedTransaction (priority fee + compute budget included) */
   transaction: string;
@@ -211,6 +235,14 @@ export interface BuildMergeReq extends BuildTxBase {
 }
 export interface BuildRedeemReq extends BuildTxBase {
   side: Side;
+  amount: U64;
+}
+export interface BuildAddLiquidityReq extends BuildTxBase {
+  /** USDC base units */
+  amount: U64;
+}
+export interface BuildRemoveLiquidityReq extends BuildTxBase {
+  /** LP token base units */
   amount: U64;
 }
 export interface BuildCreateReq {
@@ -334,6 +366,25 @@ export interface PositionRow {
   radar: RadarSummary;
   endsAt: IsoTime;
 }
+/** A liquidity position: LP tokens of one market held by the session wallet. */
+export interface LpPositionRow {
+  marketId: string;
+  question: string;
+  status: MarketStatus;
+  outcome: Side | null;
+  lpTokens: U64;
+  /** share of all LP tokens of the market, 0..1 */
+  poolShare: number;
+  /** trading fees earned since joining: the share of the fee pool by LP tokens minted, minus the fees paid in on deposit */
+  feesEarned: U64;
+  /** USDC put in (market creation and deposits) */
+  deposited: U64;
+  /** USDC taken out with remove_liquidity */
+  withdrawn: U64;
+  /** resolved markets: USDC that withdrawing all these LP tokens pays now; null while the market is open */
+  claimable: U64 | null;
+  endsAt: IsoTime;
+}
 export interface MeResp {
   wallet: string;
   mode: SessionMode;
@@ -430,6 +481,7 @@ export type ApiErrorCode =
  *   GET  /markets/:id/wallets                                       -> MarketWalletRow[]
  *   GET  /markets/:id/trades?cursor&limit                           -> Paged<TradeRow>
  *   GET  /markets/:id/quote?side&dir&amount&slippageBps             -> Quote   (math imported from @groundgraph/sdk, identical to the program)
+ *   GET  /markets/:id/lp-quote?amount&slippageBps                   -> LpQuote (a deposit into the open pool; counts your LP tokens with a session)
  *   GET  /fair-value?asset&target&settleTs&kind&direction           -> FairValueInfo
  *   GET  /assets                                                    -> {symbol, feedId, price, ageSec, settleable}[]   (allow-listed feeds)
  * Transactions (require session mode=sign, ToS accepted; build UNSIGNED v0 txs)
@@ -437,6 +489,8 @@ export type ApiErrorCode =
  *   POST /tx/merge          BuildMergeReq                           -> UnsignedTx
  *   POST /tx/redeem         BuildRedeemReq                          -> UnsignedTx
  *   POST /tx/create         BuildCreateReq                          -> UnsignedTx
+ *   POST /tx/add-liquidity  BuildAddLiquidityReq                    -> UnsignedTx (open markets; geofenced and gated like a buy)
+ *   POST /tx/remove-liquidity BuildRemoveLiquidityReq               -> UnsignedTx (settled or voided markets; never gated)
  * Radar
  *   GET  /radar/wallets?minScore&cluster&crowd                      -> GraphPayload
  *   GET  /wallets/:addr                                             -> WalletDetail | 404
@@ -444,6 +498,7 @@ export type ApiErrorCode =
  * Account (session required)
  *   GET  /me                                                        -> MeResp
  *   GET  /me/positions?tab=open|redeem|resolved                     -> PositionRow[]
+ *   GET  /me/lp                                                     -> LpPositionRow[] (LP tokens held, fees earned, what a withdrawal pays)
  *   GET  /me/activity?cursor                                        -> Paged<ActivityRow>
  *   PUT  /me/settings       {dailyLimitUsdc: U64|null, sessionReminder: boolean} -> UserSettings
  *   POST /me/break          {days: 1|7|30}                          -> UserSettings (a break can only be extended, never shortened)

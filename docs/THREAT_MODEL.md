@@ -14,7 +14,7 @@ as an audit statement.
 | Program configuration | `Config` PDA | admin key |
 | Program code | BPF upgradeable loader | upgrade authority (the deployer key on devnet) |
 
-Actors: traders, liquidity providers (the market creator in Phase 1), a permissionless keeper that submits settlement
+Actors: traders, liquidity providers (the market creator, and anyone who deposits while the market is open), a permissionless keeper that submits settlement
 transactions, the admin (config and feed allowlist), the upgrade authority, and Pyth (oracle).
 
 ## 2. Trust assumptions
@@ -36,13 +36,13 @@ transactions, the admin (config and feed allowlist), the upgrade authority, and 
 | Arithmetic | all math is checked, uses u128 intermediates, and never truncates with `as` without a bound; reserves and trade sizes must stay below 2^62 (`b^2` in the sell quadratic then fits in u128) | `math.rs` |
 | Rounding | fees round up, shares out round down, pool reserves round up; property tests assert the product `ra * rb` never decreases and that all obligations stay below the vault | `math.rs`, `tests/` |
 | Slippage | `min_shares_out` and `min_usdc_out` on every trade; zero amounts, buys below 1 USDC and sells paying under 0.01 USDC are rejected | `trade.rs` |
-| Solvency | every buy and sell re-checks `vault >= complete_sets + fee_pool` and fails with `InvariantViolated` otherwise; redeem and remove_liquidity check the vault holds the payout; merge lowers `complete_sets` by exactly the USDC it transfers out | `trade.rs`, `redeem.rs` |
+| Solvency | every buy, sell and deposit re-checks `vault >= complete_sets + fee_pool` and fails with `InvariantViolated` otherwise; redeem and remove_liquidity check the vault holds the payout; merge lowers `complete_sets` by exactly the USDC it transfers out | `trade.rs`, `liquidity.rs`, `redeem.rs` |
 | Reentrancy | state is updated before CPIs and CPIs go only to the fixed SPL Token program | `trade.rs` |
-| Pause | a `paused` flag blocks `create_market` and `buy` only; sell, merge, settle, void, redeem and remove_liquidity are never paused, so pausing cannot trap funds | `admin.rs`, `trade.rs` |
+| Pause | a `paused` flag blocks `create_market`, `buy` and `add_liquidity` only; sell, merge, settle, void, redeem and remove_liquidity are never paused, so pausing cannot trap funds | `admin.rs`, `trade.rs` |
 | Initialization | `initialize_config` can only be signed by the program's upgrade authority (the program parses `ProgramData`), so nobody can front-run the deployer and become admin; the config is a singleton PDA | `admin.rs` |
 | Oracle | see section 4.5 | `settle.rs` |
 | Fuzzing | adversarial proptest runs on LiteSVM against the real binary: unsigned victims and swapped accounts never move victim funds or break solvency (Trident does not build on Anchor 1.2.1, docs/VERSIONS.md) | `tests/tests/adversarial.rs` |
-| Phase 2 features | Touch markets, add_liquidity and UserGuard are reserved and rejected with `NotEnabledInThisVersion` | `create_market.rs` |
+| Phase 2 features | Touch markets and UserGuard are reserved and rejected with `NotEnabledInThisVersion` | `create_market.rs` |
 
 ## 4. Threats and decisions
 
@@ -66,7 +66,8 @@ Every rounding direction favors the pool (AMM.md section 3). Two layers of tests
 
 ### 4.4 Liquidity provider risks
 
-* In Phase 1 there is no `add_liquidity`, so LP tokens are minted once at creation (1 LP token per USDC of seed liquidity). That removes the classic attack of manipulating the price and then minting or redeeming LP shares around it, and it removes LP share price manipulation entirely.
+* `add_liquidity` mints LP tokens at the pool's own ratio: reserves, fee pool and LP supply grow by the same factor, so a deposit never lowers what an existing LP token claims in any outcome (proved by a property test, checked again after every deposit in the adversarial fuzzer) and never moves the price. LP tokens cannot be redeemed while the market is open, so the classic attack of minting and redeeming LP shares around a price manipulation has no exit leg. A deposit is fair at the pool price it lands at; someone who pushes the price first can make a depositor join at a worse ratio, which `min_lp_out` (1% below the quote by default in the API) bounds, and which costs the attacker the fees and price impact of moving the pool twice. After that a depositor is a counterparty to trades like the creator.
+* Fees earned before a deposit stay with the earlier providers: the depositor pays them in (`fee_in`) before sharing the pool. There is no per-provider state on chain, so the per-wallet fees figure is computed by the indexer and follows the wallet that was minted the LP tokens.
 * `remove_liquidity` works only after settlement or void, using a claim frozen at that moment, so it cannot be sandwiched.
 * Adverse selection near expiry (accepted risk). Buying stops at `trading_end_ts` (by default one hour before settlement), but selling and merging stay open until settlement or void. A holder who becomes confident that their side will lose can sell back to the pool at a stale price during that final hour. They cannot add new exposure, only reduce theirs, and the pool receives the shares it will later see settle at $0, so the loss is bounded by the outcome tokens that holder already held. The optional dynamic fee adds up to 80 bps near expiry and up to 50 bps for recent flow to compensate. The alternative (blocking sells) would trap holders if the oracle fails, which was judged worse.
 * LPs are exposed to price risk by design: if the market opens at the wrong price an arbitrageur extracts `L * (1 - 2 sqrt(p* (1 - p*)))` (AMM.md section 4).
@@ -108,5 +109,5 @@ Compute use is small and constant (AMM.md section 8). The only loop is the defen
 | Admin is a single key | can pause buys and tune oracle strictness | multisig admin |
 | Price selection within the 60 s window | a position holder can choose among valid updates | shorter window and a keeper that always submits first; evaluate Pyth features that pin the update to `settle_ts` |
 | Collateral mint freeze authority is not checked | if the collateral mint has a freeze authority (real USDC does), its issuer can freeze a vault and strand a market; the devnet test mint has none | accept the issuer trust assumption explicitly at mainnet design time, or restrict to mints without a freeze authority |
-| Touch markets, add_liquidity, UserGuard | not implemented | reserved in the account layout and rejected with `NotEnabledInThisVersion` |
+| Touch markets, UserGuard | not implemented | reserved in the account layout and rejected with `NotEnabledInThisVersion` |
 | Oracle history needs an API key | markets whose window was missed end in a void | operate a keeper with an API key, or post updates from a Hermes node |

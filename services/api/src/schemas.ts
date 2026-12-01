@@ -164,6 +164,21 @@ const quoteShape = {
 };
 export const QuoteSchema: z.ZodType<T.Quote> = z.object(quoteShape);
 
+export const LpQuoteSchema: z.ZodType<T.LpQuote> = z.object({
+  marketId: z.string(),
+  usdcIn: U64,
+  intoSets: U64,
+  feeIn: U64,
+  lpOut: U64,
+  minLpOut: U64,
+  slippageBps: z.number(),
+  sharesAbove: U64,
+  sharesBelow: U64,
+  priceAbove: z.number(),
+  poolShareAfter: z.number(),
+  warnings: z.array(z.string()),
+});
+
 export const UnsignedTxSchema = z.object({
   transaction: z.string(),
   blockhash: z.string(),
@@ -185,6 +200,8 @@ export const BuildBase = {
 };
 export const BuildBuySellSchema = z.object({ ...BuildBase, side: Side, amount: U64 });
 export const BuildMergeSchema = z.object({ ...BuildBase, amount: U64 });
+export const BuildAddLiquiditySchema = z.object({ ...BuildBase, amount: U64 });
+export const BuildRemoveLiquiditySchema = z.object({ ...BuildBase, amount: U64 });
 export const BuildRedeemSchema = z.object({ ...BuildBase, side: Side, amount: U64 });
 export const BuildCreateSchema = z.object({
   assetSymbol: z.string().min(2).max(16),
@@ -318,6 +335,19 @@ export const PositionRowSchema: z.ZodType<T.PositionRow> = z.object({
   outcome: Side.nullable(),
   redeemable: U64,
   radar: RadarSummarySchema,
+  endsAt: Iso,
+});
+export const LpPositionRowSchema: z.ZodType<T.LpPositionRow> = z.object({
+  marketId: z.string(),
+  question: z.string(),
+  status: MarketStatus,
+  outcome: Side.nullable(),
+  lpTokens: U64,
+  poolShare: z.number(),
+  feesEarned: U64,
+  deposited: U64,
+  withdrawn: U64,
+  claimable: U64.nullable(),
   endsAt: Iso,
 });
 export const DisputeRowSchema: z.ZodType<T.DisputeRow> = z.object({

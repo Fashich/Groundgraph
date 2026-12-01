@@ -1,13 +1,16 @@
 import { randomInt } from 'node:crypto';
 import {
   assetBySymbol,
+  buildAddLiquidityIx,
   buildBuyIx,
   buildCreateMarketIx,
   buildMergeIx,
   buildQuestion,
   buildRedeemIx,
+  buildRemoveLiquidityIx,
   buildSellIx,
   expectedArbLossUsdc,
+  lpPayout,
   MIN_TRADE_USDC,
   numberToRaw,
   parseU64,
@@ -26,7 +29,7 @@ import { ApiHttpError } from '../errors';
 import { computeFairValue } from './fairvalue';
 import { assertBuyGate, checkBuyGate, reserveSpend } from './limits';
 import { isOracleStale, readOracle } from './oracle';
-import { computeQuote, loadMarketState, marketClosedFor, type MarketState } from './quote';
+import { assertDepositsEnabled, computeLpQuote, computeQuote, loadMarketState, marketClosedFor, type MarketState } from './quote';
 
 export type UnsignedTxResp = UnsignedTx & { marketId?: string };
 
@@ -295,6 +298,77 @@ export async function buildRedeem(ctx: AppContext, sess: SessionCtx, body: { mar
     cuLimit: CU_SIMPLE,
     priorityOverride: body.priorityFeeMicroLamports,
     summary: `Redeem ${fmtShares(amount)} ${upper(body.side)} shares for $${fmtUsdc(payout)}`,
+  });
+}
+
+/* ------------------------------ liquidity ------------------------------ */
+
+/** LP mint supply read from the chain: the quote and min_lp_out must use the exact on-chain figure. */
+async function lpSupplyOf(ctx: AppContext, market: ChainMarket): Promise<bigint> {
+  const supply = await ctx.chain.getMintSupply(market.lpMint);
+  if (supply === null) throw new ApiHttpError('not_found', 'The LP mint of this market was not found');
+  return supply;
+}
+
+/**
+ * Deposit USDC into an open pool. Money goes into a market, so it is geofenced (route) and passes the responsible
+ * trading gate and the daily limit like a buy. The pool price does not move, so no oracle check is needed.
+ */
+export async function buildAddLiquidity(
+  ctx: AppContext,
+  sess: SessionCtx,
+  body: { marketId: string; amount: string; slippageBps?: number | undefined; priorityFeeMicroLamports?: number | undefined },
+): Promise<UnsignedTxResp> {
+  assertDepositsEnabled(ctx.cfg.ADD_LIQUIDITY);
+  const amount = parseAmount(body.amount);
+  if (amount < MIN_TRADE_USDC) throw new ApiHttpError('below_min_trade', 'The minimum deposit is 1 USDC');
+  const { state, market } = await requireChainMarket(ctx, body.marketId);
+  const nowSec = Math.floor(ctx.now().getTime() / 1000);
+  const closed = marketClosedFor(state, 'buy', nowSec);
+  if (closed) throw new ApiHttpError('market_closed', closed);
+  await assertNotPaused(ctx);
+  assertBuyGate(await checkBuyGate(ctx, sess.wallet, amount));
+  const slippage = body.slippageBps ?? DEFAULT_SLIPPAGE_BPS;
+  const lp = computeLpQuote(market, await lpSupplyOf(ctx, market), amount, slippage);
+  await assertBalance(ctx, sess.wallet, market.collateralMint, amount, 'USDC');
+  const ixs = buildAddLiquidityIx({ market: market.raw, marketPk: new PublicKey(market.id), user: new PublicKey(sess.wallet), usdcIn: amount, minLpOut: lp.minLpOut });
+  const back =
+    lp.calc.sharesAbove > 0n ? ` plus ${fmtShares(lp.calc.sharesAbove)} ABOVE shares` : lp.calc.sharesBelow > 0n ? ` plus ${fmtShares(lp.calc.sharesBelow)} BELOW shares` : '';
+  const res = await finalize(ctx, {
+    payer: new PublicKey(sess.wallet),
+    instructions: ixs,
+    writable: [market.id],
+    cuLimit: CU_TRADE,
+    priorityOverride: body.priorityFeeMicroLamports,
+    summary: `Add $${fmtUsdc(amount)} of liquidity: about ${fmtShares(lp.calc.lpOut)} LP tokens${back} (the price does not move)`,
+  });
+  await reserveSpend(ctx, sess.wallet, amount);
+  return res;
+}
+
+/** Withdraw LP tokens once the market settled or was voided. Never gated: users can always exit. */
+export async function buildRemoveLiquidity(
+  ctx: AppContext,
+  sess: SessionCtx,
+  body: { marketId: string; amount: string; priorityFeeMicroLamports?: number | undefined },
+): Promise<UnsignedTxResp> {
+  const amount = parseAmount(body.amount);
+  const { state, market } = await requireChainMarket(ctx, body.marketId);
+  if (state.status === 'open') {
+    throw new ApiHttpError('market_closed', 'Liquidity can be withdrawn once the market settles or is voided. Until then the pool needs it to quote prices.');
+  }
+  if (market.lpSupplyRemaining === 0n) throw new ApiHttpError('bad_request', 'All liquidity of this market has been withdrawn.');
+  if (amount > market.lpSupplyRemaining) throw new ApiHttpError('bad_request', 'amount exceeds the LP tokens outstanding');
+  await assertBalance(ctx, sess.wallet, market.lpMint, amount, 'LP tokens');
+  const payout = lpPayout(market.lpClaimRemaining, amount, market.lpSupplyRemaining);
+  const ixs = buildRemoveLiquidityIx({ market: market.raw, marketPk: new PublicKey(market.id), user: new PublicKey(sess.wallet), lpAmount: amount });
+  return finalize(ctx, {
+    payer: new PublicKey(sess.wallet),
+    instructions: ixs,
+    writable: [market.id],
+    cuLimit: CU_SIMPLE,
+    priorityOverride: body.priorityFeeMicroLamports,
+    summary: `Withdraw ${fmtShares(amount)} LP tokens for $${fmtUsdc(payout)}`,
   });
 }
 

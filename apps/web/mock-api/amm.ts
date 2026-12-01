@@ -85,3 +85,24 @@ export function seedPool(liquidity: bigint, p0: number): Pool {
   if (p < 0.5) return { ra: liquidity, rb: (liquidity * num) / (den - num) };
   return { rb: liquidity, ra: (liquidity * (den - num)) / num };
 }
+
+export interface AddResult {
+  intoSets: bigint;
+  feeIn: bigint;
+  lpOut: bigint;
+  sharesAbove: bigint;
+  sharesBelow: bigint;
+  pool: Pool;
+}
+
+/** Deposit into an open pool: reserves, fee pool and LP supply all grow by 1 + d / max(ra, rb); the price stays. */
+export function addLiquidity(p: Pool, feePool: bigint, lpSupply: bigint, usdc: bigint): AddResult | null {
+  const mx = p.ra > p.rb ? p.ra : p.rb;
+  if (usdc <= 0n || mx === 0n || lpSupply === 0n) return null;
+  const d = (usdc * mx) / (mx + feePool);
+  const addA = ceilDiv(p.ra * d, mx);
+  const addB = ceilDiv(p.rb * d, mx);
+  const lpOut = (lpSupply * d) / mx;
+  if (d === 0n || lpOut === 0n) return null;
+  return { intoSets: d, feeIn: usdc - d, lpOut, sharesAbove: d - addA, sharesBelow: d - addB, pool: { ra: p.ra + addA, rb: p.rb + addB } };
+}

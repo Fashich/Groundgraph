@@ -891,6 +891,21 @@ impl Env {
         self.ixb().remove_liquidity_ix(user, m, lp_amount)
     }
 
+    pub fn add_liquidity_ix(&self, user: &Address, m: &MarketRef, usdc_in: u64, min_lp_out: u64) -> Instruction {
+        self.ixb().add_liquidity_ix(user, m, usdc_in, min_lp_out)
+    }
+
+    /// Deposit into an open pool; the depositor's ABOVE, BELOW and LP token accounts are created first (the SDK does
+    /// this with idempotent ATA instructions).
+    pub fn add_liquidity(&mut self, who: &str, m: &MarketRef, usdc_in: u64, min_lp_out: u64) -> TxResult {
+        let kp = self.clone_kp(who);
+        for mint in [m.above, m.below, m.lp] {
+            self.ensure_ata(&kp.pubkey(), &mint);
+        }
+        let ix = self.add_liquidity_ix(&kp.pubkey(), m, usdc_in, min_lp_out);
+        self.send_tagged("add_liquidity", &[ix], &kp, &[])
+    }
+
 
 
     /// Create the user's outcome token account (the SDK does this with an idempotent ATA instruction).
@@ -1065,6 +1080,28 @@ impl Ixb {
             "redeem",
             d,
             &[("user", *user), ("market", m.market), ("vault", m.vault), ("outcome_mint", mint), ("user_outcome", ata(user, &mint)), ("user_usdc", ata(user, &self.usdc))],
+        )
+    }
+
+    pub fn add_liquidity_ix(&self, user: &Address, m: &MarketRef, usdc_in: u64, min_lp_out: u64) -> Instruction {
+        let mut d = usdc_in.to_le_bytes().to_vec();
+        d.extend_from_slice(&min_lp_out.to_le_bytes());
+        build_ix(
+            "add_liquidity",
+            d,
+            &[
+                ("user", *user),
+                ("config", config_pda()),
+                ("market", m.market),
+                ("vault", m.vault),
+                ("above_mint", m.above),
+                ("below_mint", m.below),
+                ("lp_mint", m.lp),
+                ("user_usdc", ata(user, &self.usdc)),
+                ("user_above", ata(user, &m.above)),
+                ("user_below", ata(user, &m.below)),
+                ("user_lp", ata(user, &m.lp)),
+            ],
         )
     }
 

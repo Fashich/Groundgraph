@@ -252,6 +252,50 @@ export function feeBpsNow(f: FeeState, nowTs: number): { totalBps: number; baseB
   return { totalBps: total, baseBps: f.baseFeeBps, nearBps: near, flowBps: flow };
 }
 
+export interface AddLiquidityQuote {
+  /** USDC that becomes complete sets (N grows by this much). */
+  intoSets: bigint;
+  /** USDC that joins the fee pool, so fees earned before the deposit are not shared with the newcomer. */
+  feeIn: bigint;
+  poolAfter: Pool;
+  /** Outcome tokens the pool does not keep, sent to the depositor (0 on the side with the larger reserve). */
+  sharesAbove: bigint;
+  sharesBelow: bigint;
+  lpOut: bigint;
+}
+
+/**
+ * Deposit into an open pool without moving its price and without diluting existing LPs: reserves, fee pool and LP
+ * supply all grow by `1 + d / max(ra, rb)`, where `d = floor(usdcIn * mx / (mx + feePool))` becomes complete sets and
+ * the rest tops up the fee pool. Reserves round up and LP tokens round down, in favor of the existing LPs.
+ */
+export function quoteAddLiquidity(pool: Pool, feePool: bigint, lpSupply: bigint, usdcIn: bigint): AddLiquidityQuote {
+  const ra = u64(pool.reserveAbove);
+  const rb = u64(pool.reserveBelow);
+  u64(feePool);
+  u64(lpSupply);
+  if (u64(usdcIn) === 0n) throw new GgMathError('ZeroAmount');
+  const mx = ra > rb ? ra : rb;
+  if (mx === 0n || lpSupply === 0n) throw new GgMathError('ReserveEmpty');
+  const d = (usdcIn * mx) / (mx + feePool);
+  if (d === 0n) throw new GgMathError('ZeroAmount');
+  const addA = (ra * d + mx - 1n) / mx;
+  const addB = (rb * d + mx - 1n) / mx;
+  const raAfter = ra + addA;
+  const rbAfter = rb + addB;
+  if (raAfter >= MAX_RESERVE || rbAfter >= MAX_RESERVE) throw new GgMathError('ReserveTooLarge');
+  const lpOut = (lpSupply * d) / mx;
+  if (lpOut === 0n) throw new GgMathError('ZeroAmount');
+  return {
+    intoSets: u64(d),
+    feeIn: u64(usdcIn - d),
+    poolAfter: { reserveAbove: u64(raAfter), reserveBelow: u64(rbAfter) },
+    sharesAbove: u64(d - addA),
+    sharesBelow: u64(d - addB),
+    lpOut: u64(lpOut),
+  };
+}
+
 /** LP claim at settlement: the pool's remaining virtual tokens of the winning side plus the fee pool. */
 export function settledLpClaim(aboveWon: boolean, pool: Pool, feePool: bigint): bigint {
   return u64((aboveWon ? pool.reserveAbove : pool.reserveBelow) + feePool);

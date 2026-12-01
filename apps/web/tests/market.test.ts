@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LEAD_FULL_MIN, bpsPct, blinkUrl, chartGeometry, feeSegments, flaggedLean, largeVsBalance, leadFill, marketUrl, medianLead, oracleView, parseAmount, pointAtFraction, radarFavors, sortWallets } from '@/lib/market';
+import { LEAD_FULL_MIN, bpsPct, blinkUrl, chartGeometry, feeSegments, flaggedLean, largeVsBalance, leadFill, liquidityCta, marketUrl, medianLead, oracleView, parseAmount, pointAtFraction, radarFavors, sortWallets } from '@/lib/market';
 import { detail, u, walletRow } from './helpers';
 
 describe('flagged wallets', () => {
@@ -126,5 +126,27 @@ describe('fees and amounts', () => {
   it('share links', () => {
     expect(marketUrl('https://gg.test', 'ID')).toBe('https://gg.test/markets/ID');
     expect(blinkUrl('https://gg.test', 'ID')).toBe('https://dial.to/?action=solana-action:https://gg.test/api/actions/m/ID');
+  });
+});
+
+describe('liquidity deposit button', () => {
+  const base = { session: 'sign' as const, onBreak: false, amount: 50, balance: 100, busy: false };
+  it('asks to connect, reconnect or sign before anything else', () => {
+    expect(liquidityCta({ ...base, session: 'none' })).toEqual({ label: 'Connect wallet to add liquidity', disabled: false, action: 'connect' });
+    expect(liquidityCta({ ...base, session: 'view' }).action).toBe('connect');
+    expect(liquidityCta({ ...base, session: 'reconnect' }).action).toBe('reconnect');
+    expect(liquidityCta({ ...base, session: 'loading' })).toMatchObject({ disabled: true, action: 'none' });
+  });
+  it('a break pauses deposits like buys', () => {
+    expect(liquidityCta({ ...base, onBreak: true })).toEqual({ label: 'On a break · deposits paused', disabled: true, action: 'none' });
+  });
+  it('checks the amount against the minimum and the balance', () => {
+    expect(liquidityCta({ ...base, amount: null }).label).toBe('Enter an amount');
+    expect(liquidityCta({ ...base, amount: 0.5 }).label).toBe('Minimum deposit is 1 USDC');
+    expect(liquidityCta({ ...base, amount: 100.01 })).toEqual({ label: 'Not enough USDC', disabled: true, action: 'none' });
+    expect(liquidityCta({ ...base, amount: 100 })).toEqual({ label: 'Add $100.00 of liquidity', disabled: false, action: 'deposit' });
+    // an unknown balance does not block: the API checks it before building
+    expect(liquidityCta({ ...base, balance: null, amount: 1_000 }).action).toBe('deposit');
+    expect(liquidityCta({ ...base, busy: true }).disabled).toBe(true);
   });
 });

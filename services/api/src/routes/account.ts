@@ -1,6 +1,6 @@
 import { listDisputes, notDemo } from '@groundgraph/db';
-import { numericToBigInt } from '@groundgraph/svc-core';
-import type { ActivityRow, DisputeRow, MeResp, MarketStatus, Paged, PositionRow, UserSettings } from '@groundgraph/sdk/api-types';
+import { lpPayout, numericToBigInt } from '@groundgraph/svc-core';
+import type { ActivityRow, DisputeRow, LpPositionRow, MeResp, MarketStatus, Paged, PositionRow, UserSettings } from '@groundgraph/sdk/api-types';
 import type { FastifyPluginAsync } from 'fastify';
 import { type ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
@@ -9,7 +9,7 @@ import { isValidSolanaAddress } from '../auth/siws';
 import type { AppContext } from '../context';
 import { fail } from '../errors';
 import { walletKey } from '../ratelimit';
-import { ActivityRowSchema, DisputeRowSchema, MeRespSchema, paged, PositionRowSchema, U64, UserSettingsSchema } from '../schemas';
+import { ActivityRowSchema, DisputeRowSchema, LpPositionRowSchema, MeRespSchema, paged, PositionRowSchema, U64, UserSettingsSchema } from '../schemas';
 import { loadSettings, setLimitAndReminder, startBreak, toUserSettings } from '../services/limits';
 import { buildingRadar, effectiveStatusOf, radarSummaries, round } from '../services/markets';
 
@@ -128,6 +128,49 @@ export const accountRoutes = (ctx: AppContext): FastifyPluginAsync => async (ins
       return out;
     },
   );
+
+  /* ------------------------------ liquidity ------------------------------ */
+
+  app.get('/me/lp', { schema: { tags: ['account'], response: { 200: z.array(LpPositionRowSchema) } } }, async (req): Promise<LpPositionRow[]> => {
+    const s = requireSession(req);
+    const rows = await sql<
+      {
+        marketId: string; lpTokens: string; feesEarned: string; question: string; status: string; outcome: 'above' | 'below' | null; tradingEndTs: Date;
+        settleTs: Date; lpClaimRemaining: string | null; lpSupplyRemaining: string | null; supply: string | null; deposited: string; withdrawn: string;
+      }[]
+    >`
+      SELECT lp.market_id, lp.lp_tokens, lp.fees_earned, m.question, m.status, m.outcome, m.trading_end_ts, m.settle_ts,
+             m.lp_claim_remaining, m.lp_supply_remaining,
+             (SELECT SUM(x.lp_tokens) FROM lp_positions x WHERE x.market_id = lp.market_id) AS supply,
+             COALESCE((SELECT SUM(e.usdc) FROM liquidity_events e WHERE e.wallet = lp.wallet AND e.market_id = lp.market_id AND e.kind IN ('create', 'add')), 0) AS deposited,
+             COALESCE((SELECT SUM(e.usdc) FROM liquidity_events e WHERE e.wallet = lp.wallet AND e.market_id = lp.market_id AND e.kind = 'remove'), 0) AS withdrawn
+      FROM lp_positions lp JOIN markets m ON m.id = lp.market_id
+      WHERE lp.wallet = ${s.wallet}
+      ORDER BY (m.status = 'open') DESC, m.settle_ts DESC, lp.market_id
+      LIMIT 200`;
+    const now = ctx.now();
+    return rows.map((r) => {
+      const lp = numericToBigInt(r.lpTokens);
+      const supply = r.supply === null ? 0n : numericToBigInt(r.supply);
+      const claim = r.lpClaimRemaining === null ? 0n : numericToBigInt(r.lpClaimRemaining);
+      const remaining = r.lpSupplyRemaining === null ? 0n : numericToBigInt(r.lpSupplyRemaining);
+      const resolved = r.status === 'settled' || r.status === 'voided';
+      const held = lp < remaining ? lp : remaining;
+      return {
+        marketId: r.marketId,
+        question: r.question,
+        status: effectiveStatusOf(r.status, r.tradingEndTs, now),
+        outcome: r.outcome,
+        lpTokens: lp.toString(),
+        poolShare: supply > 0n ? Number((lp * 1_000_000n) / supply) / 1_000_000 : 0,
+        feesEarned: numericToBigInt(r.feesEarned).toString(),
+        deposited: numericToBigInt(r.deposited).toString(),
+        withdrawn: numericToBigInt(r.withdrawn).toString(),
+        claimable: resolved ? (remaining > 0n ? lpPayout(claim, held, remaining) : 0n).toString() : null,
+        endsAt: r.settleTs.toISOString(),
+      };
+    });
+  });
 
   /* ------------------------------ activity ------------------------------ */
 

@@ -21,6 +21,7 @@ x-service-env: &service-env
   REDIS_URL: redis://redis:6379
   RUN_MIGRATIONS: "true"
   DEMO_MODE: ${DEMO_MODE:-false}
+  ADD_LIQUIDITY: ${ADD_LIQUIDITY:-false}
   PYTH_API_KEY: ${PYTH_API_KEY:-}
   HELIUS_API_KEY: ${HELIUS_API_KEY:-}
   METRICS_TOKEN: ${METRICS_TOKEN:-}
@@ -154,6 +155,7 @@ services:
         NEXT_PUBLIC_USDC_MINT: ${USDC_MINT:-}
         NEXT_PUBLIC_PROGRAM_ID: ${PROGRAM_ID:-}
         NEXT_PUBLIC_SITE_URL: ${PUBLIC_URL:-http://localhost:8080}
+        NEXT_PUBLIC_ADD_LIQUIDITY: ${ADD_LIQUIDITY:-false}
     restart: unless-stopped
     depends_on:
       api: { condition: service_started }

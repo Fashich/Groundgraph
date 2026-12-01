@@ -20,6 +20,11 @@ export interface VoidedData { market: PublicKey; lpClaim: bigint }
 export interface RedeemedData { market: PublicKey; wallet: PublicKey; side: Side; shares: bigint; usdc: bigint }
 export interface MergedData { market: PublicKey; wallet: PublicKey; amount: bigint }
 export interface LiquidityChangedData { market: PublicKey; wallet: PublicKey; lpAmount: bigint; usdc: bigint; isAdd: boolean }
+/** A deposit into an open pool. `usdcIn = intoSets + feeIn`; the shares are the outcome tokens sent back to the depositor. */
+export interface LiquidityAddedData {
+  market: PublicKey; wallet: PublicKey; usdcIn: bigint; intoSets: bigint; feeIn: bigint; lpOut: bigint; sharesAbove: bigint; sharesBelow: bigint;
+  reserveAbove: bigint; reserveBelow: bigint; priceAfterBps: number; ts: bigint;
+}
 export interface ConfigUpdatedData {
   admin: PublicKey; treasury: PublicKey; usdcMint: PublicKey; protocolFeeShareBps: number; maxFeeBps: number; minLiquidity: bigint;
   minDurationSecs: bigint; maxDurationSecs: bigint; maxStalenessSecs: number; maxConfBps: number; tradingCloseSecs: number; paused: boolean;
@@ -34,6 +39,7 @@ export type GgEvent =
   | { name: 'Redeemed'; data: RedeemedData }
   | { name: 'Merged'; data: MergedData }
   | { name: 'LiquidityChanged'; data: LiquidityChangedData }
+  | { name: 'LiquidityAdded'; data: LiquidityAddedData }
   | { name: 'ConfigUpdated'; data: ConfigUpdatedData }
   | { name: 'FeedUpdated'; data: FeedUpdatedData };
 

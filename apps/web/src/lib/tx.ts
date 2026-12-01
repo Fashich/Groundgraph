@@ -99,13 +99,13 @@ export function failureCopy(f: TxFailure, ctx: { slippageBps?: number; breakUnti
     case 'daily_limit':
       return { title: 'Daily trading limit reached', body: 'This trade would take you past the daily limit you set for yourself. You can review or change it in Trading limits.', code, primary: { id: 'open_limits', label: 'Review trading limits' } };
     case 'break':
-      return { title: 'You are on a break', body: `Buying and creating are paused until ${ctx.breakUntil ? new Date(ctx.breakUntil).toUTCString().replace(':00 GMT', ' UTC') : 'your break ends'}. You can still sell, merge and redeem existing positions. A break can only be extended, never shortened.`, code, primary: { id: 'open_limits', label: 'View trading limits' } };
+      return { title: 'You are on a break', body: `Buying, creating markets and adding liquidity are paused until ${ctx.breakUntil ? new Date(ctx.breakUntil).toUTCString().replace(':00 GMT', ' UTC') : 'your break ends'}. You can still sell, merge, redeem and withdraw. A break can only be extended, never shortened.`, code, primary: { id: 'open_limits', label: 'View trading limits' } };
     case 'view_only':
       return { title: 'This is a view-only session', body: 'You pasted an address, so Groundgraph can show positions but cannot build transactions for it. Connect a signing wallet to trade.', code, primary: { id: 'connect', label: 'Connect a signing wallet' } };
     case 'tos':
       return { title: 'Accept the Terms to continue', body: 'The Terms of Use and Risk Disclosure were updated. Review and accept the current version to trade.', code, primary: { id: 'accept_tos', label: 'Review and accept' } };
     case 'geo':
-      return { title: 'Not available in your region', body: 'Buying and creating markets are not offered where you appear to be connecting from. Selling, merging and redeeming always work.', code };
+      return { title: 'Not available in your region', body: 'Buying, creating markets and adding liquidity are not offered where you appear to be connecting from. Selling, merging, redeeming and withdrawing always work.', code };
     case 'stale':
       return { title: 'Price feed is stale, buys are paused', body: 'The oracle has not published a fresh price in over a minute. Selling and merging still work. Buying resumes automatically when the feed recovers.', code, primary: { id: 'refresh', label: 'Check again' } };
     case 'liquidity':

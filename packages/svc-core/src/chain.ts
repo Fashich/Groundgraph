@@ -23,6 +23,8 @@ export {
   updateEma,
   quoteBuy,
   quoteSell,
+  quoteAddLiquidity,
+  lpPayout,
   seedReserves,
   applySlippage,
   fairValueClose,
@@ -40,12 +42,14 @@ export {
   buildSellIx,
   buildMergeIx,
   buildRedeemIx,
+  buildAddLiquidityIx,
+  buildRemoveLiquidityIx,
   buildCreateMarketIx,
   buildSettleCloseIx,
   buildVoidMarketIx,
   toUnsignedV0Tx,
 } from '@groundgraph/sdk';
-export type { Side, Pool, FeeState, MarketAccount, ConfigAccount, FeedAccount, GgEvent } from '@groundgraph/sdk';
+export type { Side, Pool, FeeState, MarketAccount, ConfigAccount, FeedAccount, GgEvent, AddLiquidityQuote } from '@groundgraph/sdk';
 import { PYTH_FEEDS } from '@groundgraph/sdk';
 
 /** Kept for API compatibility: the services no longer ship an SDK test double. */
@@ -223,7 +227,12 @@ export type NormEvent =
   | { name: 'Voided'; market: string; lpClaim: bigint }
   | { name: 'Redeemed'; market: string; wallet: string; side: 'above' | 'below'; shares: bigint; usdc: bigint }
   | { name: 'Merged'; market: string; wallet: string; amount: bigint }
-  | { name: 'LiquidityChanged'; market: string; wallet: string; lpAmount: bigint; usdc: bigint; isAdd: boolean };
+  | { name: 'LiquidityChanged'; market: string; wallet: string; lpAmount: bigint; usdc: bigint; isAdd: boolean }
+  | {
+      name: 'LiquidityAdded';
+      market: string; wallet: string; usdcIn: bigint; intoSets: bigint; feeIn: bigint; lpOut: bigint; sharesAbove: bigint; sharesBelow: bigint;
+      reserveAbove: bigint; reserveBelow: bigint; priceAfterBps: number; ts: number;
+    };
 
 const sideOf = (v: unknown): 'above' | 'below' => (enumName(v, ['above', 'below']) === 'below' ? 'below' : 'above');
 
@@ -272,6 +281,14 @@ export function normalizeEvent(ev: { name: string; data: unknown }): NormEvent |
         name,
         market: toPk(field(d, 'market')), wallet: toPk(field(d, 'wallet')), lpAmount: toBig(field(d, 'lpAmount')), usdc: toBig(field(d, 'usdc')),
         isAdd: toBool(field(d, 'isAdd')),
+      };
+    case 'LiquidityAdded':
+      return {
+        name,
+        market: toPk(field(d, 'market')), wallet: toPk(field(d, 'wallet')), usdcIn: toBig(field(d, 'usdcIn')), intoSets: toBig(field(d, 'intoSets')),
+        feeIn: toBig(field(d, 'feeIn')), lpOut: toBig(field(d, 'lpOut')), sharesAbove: toBig(field(d, 'sharesAbove')), sharesBelow: toBig(field(d, 'sharesBelow')),
+        reserveAbove: toBig(field(d, 'reserveAbove')), reserveBelow: toBig(field(d, 'reserveBelow')), priceAfterBps: toNum(field(d, 'priceAfterBps')),
+        ts: toNum(field(d, 'ts')),
       };
     default:
       return null;

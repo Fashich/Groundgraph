@@ -215,6 +215,8 @@ export const liquidityEvents = pgTable(
     seedAbove: numeric('seed_above').notNull().default('0'),
     seedBelow: numeric('seed_below').notNull().default('0'),
     p0Bps: integer('p0_bps'),
+    /** 0008: add rows only, the part of the deposit that topped up the fee pool */
+    feeIn: numeric('fee_in').notNull().default('0'),
     txSig: text('tx_sig').notNull(),
     ixIndex: integer('ix_index').notNull().default(0),
     slot: bigint('slot', { mode: 'number' }).notNull().default(0),
