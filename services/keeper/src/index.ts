@@ -79,7 +79,7 @@ async function main(): Promise<void> {
   if (cfg.settlementMode === 'push-feed') {
     log.warn(
       { assets: [...cfg.pushAssets], setting: cfg.KEEPER_SETTLEMENT_ORACLE, hasApiKey: Boolean(cfg.PYTH_API_KEY) },
-      'SETTLEMENT USES THE ON-CHAIN PUSH FEEDS (no PYTH_API_KEY): only ' +
+      `SETTLEMENT USES THE ON-CHAIN PUSH FEEDS (${cfg.PYTH_API_KEY ? 'KEEPER_SETTLEMENT_ORACLE=push-feed' : 'no PYTH_API_KEY'}): only ` +
         `${[...cfg.pushAssets].join(', ')} markets can be settled, other markets are voided after settle_ts + 1h and users are refunded at 0.5 USDC per share. ` +
         'Set PYTH_API_KEY (and leave KEEPER_SETTLEMENT_ORACLE=auto) to settle every allow-listed asset through Hermes.',
     );
@@ -123,6 +123,7 @@ async function main(): Promise<void> {
     hermes: cfg.settlementMode === 'hermes' ? hermes : undefined,
     mode: cfg.settlementMode,
     pushAssets: cfg.pushAssets,
+    deniedFeeds: () => oracle.deniedFeeds(),
     log,
     metrics,
     alerter,

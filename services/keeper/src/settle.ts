@@ -21,6 +21,9 @@ export interface SettleDeps {
   hermes?: Pick<HermesClient, 'atTime'> | undefined;
   mode: 'hermes' | 'push-feed';
   pushAssets: ReadonlySet<string>;
+  /** Hermes mode: feeds (hex) the key was refused for. Their markets settle from the push feed when the asset is in
+   * pushAssets, instead of waiting for an update Hermes will never return and ending voided. */
+  deniedFeeds?: () => readonly string[];
   log: Logger;
   metrics: KeeperMetrics;
   alerter: Alerter;
@@ -95,8 +98,8 @@ export class SettleLoop {
 
     // one RPC call covers every push feed we may need
     let push = new Map<string, PriceReading>();
-    if (this.d.mode === 'push-feed') {
-      const ids = [...new Set(due.map((m) => m.feedId))];
+    const ids = [...new Set(due.map((m) => m.feedId))].filter((f) => this.modeFor(f) === 'push-feed');
+    if (ids.length > 0) {
       try {
         push = await this.d.push.latest(ids);
       } catch (err) {
@@ -123,6 +126,14 @@ export class SettleLoop {
     return report;
   }
 
+  /** The settlement path for a feed: Hermes, unless the key was refused for it (then the push feed). */
+  modeFor(feedIdHex: string): 'hermes' | 'push-feed' {
+    if (this.d.mode === 'push-feed') return 'push-feed';
+    const norm = (f: string) => f.replace(/^0x/, '').toLowerCase();
+    const denied = (this.d.deniedFeeds?.() ?? []).map(norm);
+    return denied.includes(norm(feedIdHex)) ? 'push-feed' : 'hermes';
+  }
+
   /** Returns true when the market was resolved (the lock then stays until it expires, so other keepers skip it). */
   private async handle(m: MarketRow, p: { nowSec: number; maxStalenessSecs: number; maxConfBps: number }, push: Map<string, PriceReading>, report: SettleReport): Promise<boolean> {
     const chainM = await this.d.chain.getMarket(m.id);
@@ -139,7 +150,7 @@ export class SettleLoop {
       voidGraceSecs: this.d.voidGraceSecs ?? VOID_GRACE_SECS,
       status: chainM.status,
       kind: chainM.kind,
-      mode: this.d.mode,
+      mode: this.modeFor(chainM.feedIdHex),
       push: push.get(chainM.feedIdHex) ?? null,
       assetSupported: asset ? this.d.pushAssets.has(asset.symbol) : false,
       feedIdHex: chainM.feedIdHex,

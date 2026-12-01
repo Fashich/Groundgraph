@@ -177,6 +177,20 @@ describe('push feed mode (no PYTH_API_KEY)', () => {
 describe('Hermes mode (PYTH_API_KEY set)', () => {
   const hermesReading = (symbol: string, publishTs: number) => pushReading(symbol, { publishTs, source: 'hermes', account: undefined as never });
 
+  it('settles from the push feed when the key was refused for a trusted feed, and never asks Hermes for it', async () => {
+    const sol = await market('SOL');
+    const btc = await market('BTC');
+    const r = pushReading('SOL');
+    push.set(r.feedIdHex, r);
+    // an expired key: Hermes refused every feed
+    const { l } = loop({ mode: 'hermes', deniedFeeds: () => [sol.feedIdHex.toUpperCase(), btc.feedIdHex] });
+    const rep = await l.runOnce();
+    expect(rep.settled).toEqual([sol.id]);
+    expect(poster.calls).toEqual([{ kind: 'settle-push', market: sol.id, attempt: 0, priceUpdate: r.account }]);
+    expect(rep.unavailable).toEqual([btc.id]); // no trusted push feed for BTC: voided after the grace period, as before
+    expect(hermes.calls).toEqual([]);
+  });
+
   it('fetches the update at settle_ts and settles with it for any allow-listed asset', async () => {
     const m = await market('BONK');
     const r = hermesReading('BONK', SETTLE_TS + 1);
