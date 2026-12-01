@@ -85,3 +85,30 @@ export function useDebounced<T>(value: T, ms = 300): T {
   }, [value, ms]);
   return v;
 }
+
+/**
+ * Height that makes the element end exactly at the bottom of the window, whatever sits above it (the sticky header and
+ * the demo or network banners, which come and go). Null until measured, so a CSS fallback applies on the first paint.
+ */
+export function useFillViewport<T extends HTMLElement>(min = 0): [React.RefObject<T | null>, number | null] {
+  const ref = useRef<T | null>(null);
+  const [height, setHeight] = useState<number | null>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const sync = () => {
+      const top = el.getBoundingClientRect().top + window.scrollY;
+      setHeight(Math.max(min, Math.floor(window.innerHeight - top)));
+    };
+    sync();
+    window.addEventListener('resize', sync);
+    // banners above the element appear and disappear without a resize
+    const ro = new ResizeObserver(sync);
+    ro.observe(document.body);
+    return () => {
+      window.removeEventListener('resize', sync);
+      ro.disconnect();
+    };
+  }, [min]);
+  return [ref, height];
+}

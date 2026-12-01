@@ -10,7 +10,7 @@ import { WalletDetailBody } from '@/components/market/WalletDetailPanel';
 import { EmptyState, ErrorState, Skeleton } from '@/components/common/states';
 import { shortAddr } from '@/lib/format';
 import { deriveRadar, type Derived } from '@/lib/radar';
-import { useMedia, useIsMobile } from '@/lib/hooks';
+import { useFillViewport, useIsMobile, useMedia } from '@/lib/hooks';
 import { DEFAULT_RADAR, useRadar, type RadarFilters } from '@/lib/queries';
 import { TrackRecordView } from './TrackRecordView';
 
@@ -48,6 +48,8 @@ function Explorer({ toggle }: { toggle: React.ReactNode }) {
   const q = useRadar();
   const compact = useMedia('(max-width: 899px)');
   const lite = useIsMobile();
+  // the explorer fills the window below the header and banners, so the page itself never scrolls
+  const [fillRef, fillHeight] = useFillViewport<HTMLElement>(620);
   const [f, setF] = useState<RadarFilters>(DEFAULT_RADAR);
   const [sel, setSel] = useState<string | null>(null);
   const set = (p: Partial<RadarFilters>) => setF((x) => ({ ...x, ...p }));
@@ -79,7 +81,12 @@ function Explorer({ toggle }: { toggle: React.ReactNode }) {
 
   if (!compact) {
     return (
-      <section data-component="RadarExplorer" className="relative h-[calc(100vh-64px)] min-h-[620px] overflow-hidden" style={{ background: 'radial-gradient(60% 70% at 50% 50%,rgba(91,44,143,0.28),#07060C 75%)' }}>
+      <section
+        ref={fillRef}
+        data-component="RadarExplorer"
+        className="relative h-[calc(100dvh-64px)] min-h-[620px] overflow-hidden"
+        style={{ height: fillHeight ?? undefined, background: 'radial-gradient(60% 70% at 50% 50%,rgba(91,44,143,0.28),#07060C 75%)' }}
+      >
         {graph}
         {empty ? emptyNote : null}
         {q.isError ? (
@@ -88,12 +95,12 @@ function Explorer({ toggle }: { toggle: React.ReactNode }) {
           </div>
         ) : null}
         <div className="absolute left-1/2 top-5 z-[3] -translate-x-1/2">{toggle}</div>
-        <div data-component="RadarFilters" className="absolute bottom-5 left-5 top-5 flex w-[300px] flex-col gap-[22px] overflow-auto rounded-[20px] border border-violet/[0.18] bg-[rgba(14,11,24,0.78)] p-5 backdrop-blur-[16px]">
+        <div data-component="RadarFilters" className="gg-pane-scroll absolute bottom-5 left-5 top-5 flex w-[300px] flex-col gap-[22px] rounded-[20px] border border-violet/[0.18] bg-[rgba(14,11,24,0.78)] p-5 backdrop-blur-[16px]">
           {filters}
         </div>
         <Legend d={d} className="absolute bottom-6 left-[340px]" />
         {sel ? (
-          <aside aria-label="Wallet details" className="absolute bottom-5 right-5 top-5 z-[4] flex w-[360px] animate-gg-sheet flex-col overflow-auto rounded-[20px] border border-above/[0.22] bg-[rgba(14,11,24,0.86)] p-[22px] backdrop-blur-[16px]">
+          <aside aria-label="Wallet details" className="gg-pane-scroll absolute bottom-5 right-5 top-5 z-[4] flex w-[360px] animate-gg-sheet flex-col rounded-[20px] border border-above/[0.22] bg-[rgba(14,11,24,0.86)] p-[22px] backdrop-blur-[16px]">
             <WalletDetailBody addr={sel} onClose={() => setSel(null)} variant="radar" />
           </aside>
         ) : (

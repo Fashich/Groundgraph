@@ -104,7 +104,11 @@ export function MarketDetailPage({ id }: { id: string }) {
           <PriceChart m={m} tf={tf} onTf={setTf} insight={insight} onPickWallet={(a) => pickWallet(a)} loading={q.isFetching && q.isPlaceholderData} />
           <DetailTabs m={m} tab={tab} onTab={setTab} walletRows={rows} walletsLoading={wallets.isPending} walletsError={wallets.isError} lean={lean} selected={sel} onSelect={(a) => pickWallet(a)} />
         </div>
-        <aside className="flex min-w-0 flex-[1_1_300px] flex-col gap-5 min-[900px]:sticky min-[900px]:top-[84px]">
+        <aside
+          data-component="MarketSidebar"
+          aria-label="Trade and positions"
+          className="gg-pane-scroll flex min-w-0 flex-[1_1_300px] flex-col gap-5 min-[900px]:sticky min-[900px]:top-[84px] min-[900px]:max-h-[calc(100dvh-104px)] min-[900px]:basis-[324px] min-[900px]:pb-2"
+        >
           {mobile ? null : panel}
           <YourPosition m={m} positions={mine} onSell={(side, shares) => startTrade(side, 'sell', String(Math.floor(shares * 100) / 100))} onAddMore={(side) => startTrade(side, 'buy')} />
           <LiquidityPanel m={m} />
