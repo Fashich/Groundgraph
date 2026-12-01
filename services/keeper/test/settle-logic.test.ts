@@ -47,6 +47,10 @@ describe('settleableAssets', () => {
     expect(settleableAssets('hermes', feeds, new Set(['SOL']), [])).toEqual(['SOL', 'BTC', 'ETH']);
     expect(settleableAssets('hermes', feeds, new Set(['SOL']), ['0xBB'])).toEqual(['SOL', 'ETH']);
   });
+  it('a refused feed stays settleable through its push feed when that asset is trusted there', () => {
+    // an expired key refuses every feed: SOL and ETH still settle from the push feeds, BTC cannot
+    expect(settleableAssets('hermes', feeds, new Set(['SOL', 'ETH']), ['aa', 'bb', 'cc'])).toEqual(['SOL', 'ETH']);
+  });
 });
 
 describe('confidenceOk (mirrors programs/groundgraph math::confidence_ok)', () => {
