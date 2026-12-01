@@ -244,6 +244,63 @@ pub fn seed_reserves(liquidity: u64, p0_bps: u16) -> Result<Seed, MathError> {
     }
 }
 
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct AddLiquidityQuote {
+    /// USDC that becomes complete sets (N grows by this much)
+    pub into_sets: u64,
+    /// USDC that joins the fee pool, so fees earned before the deposit are not shared with the newcomer
+    pub fee_in: u64,
+    pub ra_after: u64,
+    pub rb_after: u64,
+    /// outcome tokens the pool does not keep, sent to the depositor (the less valuable side, 0 for the larger reserve)
+    pub shares_above: u64,
+    pub shares_below: u64,
+    pub lp_out: u64,
+}
+
+/// Add liquidity to an open pool without moving its price and without diluting existing LPs.
+///
+/// With `mx = max(ra, rb)` and `f = 1 + d / mx`, both reserves and the fee pool grow by the same factor `f`, and the
+/// LP supply too. The LP claim then scales by `f` in every outcome (ABOVE wins: `ra + fee_pool`; BELOW wins:
+/// `rb + fee_pool`; void: `fee_pool + (ra + rb) / 2`), so every LP token keeps its value whatever happens.
+/// `usdc_in` is everything the depositor pays: `d = floor(usdc_in * mx / (mx + fee_pool))` becomes complete sets and
+/// the rest tops up the fee pool. Rounding favors the existing LPs: reserves round up, LP tokens round down.
+pub fn quote_add_liquidity(ra: u64, rb: u64, fee_pool: u64, lp_supply: u64, usdc_in: u64) -> Result<AddLiquidityQuote, MathError> {
+    if usdc_in == 0 {
+        return Err(MathError::ZeroAmount);
+    }
+    let mx = ra.max(rb) as u128;
+    if mx == 0 || lp_supply == 0 {
+        return Err(MathError::ReserveEmpty);
+    }
+    let total = usdc_in as u128;
+    let d = total * mx / (mx + fee_pool as u128);
+    if d == 0 {
+        return Err(MathError::ZeroAmount);
+    }
+    let up = |r: u64| -> u128 { ((r as u128) * d + mx - 1) / mx };
+    let (add_a, add_b) = (up(ra), up(rb));
+    let ra_after = ra as u128 + add_a;
+    let rb_after = rb as u128 + add_b;
+    if ra_after >= MAX_RESERVE as u128 || rb_after >= MAX_RESERVE as u128 {
+        return Err(MathError::ReserveTooLarge);
+    }
+    let lp_out = (lp_supply as u128) * d / mx;
+    if lp_out == 0 {
+        return Err(MathError::ZeroAmount);
+    }
+    let to_u64 = |x: u128| u64::try_from(x).map_err(|_| MathError::Overflow);
+    Ok(AddLiquidityQuote {
+        into_sets: to_u64(d)?,
+        fee_in: to_u64(total - d)?,
+        ra_after: to_u64(ra_after)?,
+        rb_after: to_u64(rb_after)?,
+        shares_above: to_u64(d - add_a)?,
+        shares_below: to_u64(d - add_b)?,
+        lp_out: to_u64(lp_out)?,
+    })
+}
+
 /// "Near expiry" fee component in bps: ramps from 0 (72h out) to 80 (at settle time), integer arithmetic.
 pub fn near_fee_bps(settle_ts: i64, now: i64) -> u16 {
     let remaining = (settle_ts.saturating_sub(now)).clamp(0, NEAR_WINDOW_SECS);
@@ -365,6 +422,25 @@ pub fn confidence_ok(conf: u64, price: i64, max_conf_bps: u16) -> bool {
 mod tests {
     use super::*;
     use proptest::prelude::*;
+
+    #[test]
+    fn add_liquidity_examples() {
+        // 25 cent pool (ra = 3, rb = 1 per unit), no fees yet: adding 300 keeps the price, the pool keeps 300 ABOVE
+        // and 100 BELOW, and 200 BELOW go to the depositor
+        let q = quote_add_liquidity(300_000_000, 100_000_000, 0, 300_000_000, 300_000_000).unwrap();
+        assert_eq!((q.into_sets, q.fee_in), (300_000_000, 0));
+        assert_eq!((q.ra_after, q.rb_after), (600_000_000, 200_000_000));
+        assert_eq!((q.shares_above, q.shares_below), (0, 200_000_000));
+        assert_eq!(q.lp_out, 300_000_000); // f = 2: the LP supply doubles
+        // with 30 of fees in the pool, the depositor tops the fee pool up by the same factor
+        let q = quote_add_liquidity(300_000_000, 100_000_000, 30_000_000, 300_000_000, 330_000_000).unwrap();
+        assert_eq!((q.into_sets, q.fee_in, q.lp_out), (300_000_000, 30_000_000, 300_000_000));
+        assert_eq!(quote_add_liquidity(1, 1, 0, 1, 0), Err(MathError::ZeroAmount));
+        assert_eq!(quote_add_liquidity(0, 0, 0, 1, 10), Err(MathError::ReserveEmpty));
+        assert_eq!(quote_add_liquidity(1_000_000, 1_000_000, 0, 0, 10), Err(MathError::ReserveEmpty));
+        // too small to mint one LP base unit
+        assert_eq!(quote_add_liquidity(1_000_000_000, 1_000_000_000, 0, 1, 10), Err(MathError::ZeroAmount));
+    }
 
     #[test]
     fn isqrt_exact_and_floor() {
@@ -677,6 +753,63 @@ mod tests {
             let owed_a = real_a / 2;
             let owed_b = real_b / 2;
             prop_assert!(owed_a + owed_b + lp <= vault);
+        }
+
+        /// add_liquidity: the price stays put, the vault identity holds, and no outcome (ABOVE, BELOW, void) leaves an
+        /// existing LP token worth less than before, while the newcomer never gets more than they paid for.
+        #[test]
+        fn prop_add_liquidity_scales_claims_without_dilution(
+            liquidity in 100_000_000u64..1_000_000_000_000,
+            p0 in 200u16..=9800,
+            trades in proptest::collection::vec((any::<bool>(), 1_000_000u64..5_000_000_000), 0..12),
+            fee in prop_oneof![Just(0u16), Just(100u16), Just(200u16)],
+            usdc_in in 1_000_000u64..2_000_000_000_000,
+        ) {
+            let seed = seed_reserves(liquidity, p0).unwrap();
+            let (mut ra, mut rb) = (seed.reserve_above, seed.reserve_below);
+            let mut n: u128 = liquidity as u128;
+            let mut fee_pool: u128 = 0;
+            let lp_supply = liquidity;
+            for (above, usdc) in trades {
+                let side = if above { Side::Above } else { Side::Below };
+                if let Ok(q) = quote_buy(ra, rb, side, usdc, fee) {
+                    n += q.usdc_into_sets as u128;
+                    fee_pool += q.fee as u128;
+                    ra = q.ra_after; rb = q.rb_after;
+                }
+            }
+            let q = match quote_add_liquidity(ra, rb, fee_pool as u64, lp_supply, usdc_in) { Ok(q) => q, Err(_) => return Ok(()) };
+            prop_assert_eq!(q.into_sets as u128 + q.fee_in as u128, usdc_in as u128);
+            // every new set is either kept by the pool or handed to the depositor, per side
+            prop_assert_eq!(q.ra_after as u128 - ra as u128 + q.shares_above as u128, q.into_sets as u128);
+            prop_assert_eq!(q.rb_after as u128 - rb as u128 + q.shares_below as u128, q.into_sets as u128);
+            prop_assert!(q.shares_above == 0 || q.shares_below == 0 || ra == rb);
+            // price moves by rounding only
+            prop_assert!(price_bps(ra, rb).abs_diff(price_bps(q.ra_after, q.rb_after)) <= 1);
+            let n2 = n + q.into_sets as u128;
+            let fee2 = fee_pool + q.fee_in as u128;
+            let supply2 = lp_supply as u128 + q.lp_out as u128;
+            let claims = |ra: u64, rb: u64, n: u128, fee: u128| -> [u128; 3] {
+                [
+                    settled_lp_claim(true, ra, rb, fee as u64).unwrap() as u128,
+                    settled_lp_claim(false, ra, rb, fee as u64).unwrap() as u128,
+                    void_lp_claim(n as u64, ra, rb, fee as u64).unwrap() as u128,
+                ]
+            };
+            let before = claims(ra, rb, n, fee_pool);
+            let after = claims(q.ra_after, q.rb_after, n2, fee2);
+            for (c0, c1) in before.iter().zip(after.iter()) {
+                // claim per LP token never falls: c1 / supply2 >= c0 / supply  (allow 1 base unit from the void ceil)
+                prop_assert!(c1 * lp_supply as u128 + lp_supply as u128 >= c0 * supply2, "existing LPs diluted");
+                // the newcomer's slice is what their deposit added to the claim, give or take rounding: never more
+                // (that would come out of the existing LPs) and at most one LP base unit's worth plus a few base units
+                // less: the rounded-up reserves (1 per side), the ceil in the void claim, and the floor in d all leave
+                // their crumbs with the existing LPs
+                let slice = c1 * q.lp_out as u128 / supply2;
+                let added = c1 - c0;
+                prop_assert!(slice <= added + 1, "newcomer took more than they added: slice {} added {}", slice, added);
+                prop_assert!(slice + c1 / supply2 + 4 >= added, "newcomer lost more than rounding: slice {} added {}", slice, added);
+            }
         }
 
         #[test]

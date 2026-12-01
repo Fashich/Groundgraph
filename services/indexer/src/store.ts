@@ -301,10 +301,39 @@ export async function applyTx(sql: Sql, tx: DecodedTx, o: ApplyOptions): Promise
           }
           break;
         }
+        case 'LiquidityAdded': {
+          const ts = ev.ts > 0 ? ev.ts : tx.ts;
+          // seed_above / seed_below: the outcome tokens sent back to the depositor; p0_bps: the ABOVE price they are carried at
+          const rows = await t<{ id: number; inserted: boolean }[]>`INSERT INTO liquidity_events
+              (wallet, market_id, kind, lp_amount, usdc, seed_above, seed_below, p0_bps, fee_in, tx_sig, ix_index, slot, ts)
+            VALUES (${ev.wallet}, ${ev.market}, 'add', ${ev.lpOut.toString()}, ${ev.usdcIn.toString()}, ${ev.sharesAbove.toString()}, ${ev.sharesBelow.toString()},
+              ${ev.priceAfterBps}, ${ev.feeIn.toString()}, ${tx.signature}, ${ix}, ${tx.slot}, ${sec(ts)})
+            ON CONFLICT (tx_sig, ix_index) DO UPDATE SET slot = EXCLUDED.slot, ts = EXCLUDED.ts, finalized = false WHERE liquidity_events.slot <> EXCLUDED.slot
+            RETURNING id, (xmax = 0) AS inserted`;
+          const oc = outcomeOf(rows);
+          note(oc.fresh);
+          await t`UPDATE markets SET reserve_above = ${ev.reserveAbove.toString()}, reserve_below = ${ev.reserveBelow.toString()},
+            last_slot = ${tx.slot}, updated_at = now() WHERE id = ${ev.market} AND last_slot <= ${tx.slot}`;
+          result.markets.add(ev.market);
+          touchPos(ev.wallet, ev.market);
+          touchLp(ev.wallet, ev.market);
+          if (oc.fresh) {
+            // money going into a market counts against the daily limit like a buy or a market creation
+            if (today) await addSpent(t, ev.wallet, ev.usdcIn.toString(), o.now, o.defaultLimit);
+            result.reservations.push({ wallet: ev.wallet, usdc: ev.usdcIn.toString() });
+            result.out.push({
+              channel: 'me',
+              wallet: ev.wallet,
+              data: { kind: 'liquidity', marketId: ev.market, txSig: tx.signature, isAdd: true, lpAmount: ev.lpOut.toString(), usdc: ev.usdcIn.toString() },
+            });
+          }
+          break;
+        }
       }
     }
     for (const [wallet, market] of posKeys.values()) await rebuildPosition(t, wallet, market);
     for (const [wallet, market] of lpKeys.values()) await rebuildLp(t, wallet, market);
+    for (const market of new Set([...lpKeys.values()].map(([, m]) => m))) await refreshLpFees(t, market);
   });
   return result;
 }
@@ -330,7 +359,7 @@ export async function rebuildPosition(t: Sql, wallet: string, marketId: string):
       UNION ALL SELECT 'redeem', side, usdc, shares, NULL::integer, slot, ts, tx_sig, ix_index FROM redemptions WHERE wallet = ${wallet} AND market_id = ${marketId}
       UNION ALL SELECT 'merge', NULL::text, amount, amount, NULL::integer, slot, ts, tx_sig, ix_index FROM merges WHERE wallet = ${wallet} AND market_id = ${marketId}
       UNION ALL SELECT 'seed', NULL::text, seed_above, seed_below, p0_bps, slot, ts, tx_sig, ix_index FROM liquidity_events
-        WHERE wallet = ${wallet} AND market_id = ${marketId} AND kind = 'create'
+        WHERE wallet = ${wallet} AND market_id = ${marketId} AND kind IN ('create', 'add')
       UNION ALL SELECT 'transfer', side, delta, price, NULL::integer, slot, ts, '', 0 FROM share_transfers
         WHERE wallet = ${wallet} AND market_id = ${marketId}
     ) e ORDER BY slot, (kind = 'transfer'), ts, tx_sig, ix_index`;
@@ -399,6 +428,21 @@ export async function rebuildLp(t: Sql, wallet: string, marketId: string): Promi
     ON CONFLICT (wallet, market_id) DO UPDATE SET lp_tokens = EXCLUDED.lp_tokens`;
 }
 
+/**
+ * lp_positions.fees_earned for every provider of one market: the wallet's share of the fee pool by the LP tokens it was
+ * minted (creation and deposits; exits leave the share unchanged, so the figure is stable once the market resolved and
+ * the fee pool froze into the LP claim), minus the fee_in it paid when depositing (the fees earned before it joined).
+ * Rounding can leave a deposit a few base units below its own fee_in: that reads as 0, not a loss.
+ */
+export async function refreshLpFees(t: Sql, marketId: string): Promise<void> {
+  await t`UPDATE lp_positions lp SET fees_earned = GREATEST(0, floor(m.fee_pool * w.minted / NULLIF(tot.minted, 0)) - w.fee_in)
+    FROM markets m,
+      (SELECT SUM(lp_amount) AS minted FROM liquidity_events WHERE market_id = ${marketId} AND kind IN ('create', 'add')) tot,
+      (SELECT wallet, SUM(CASE WHEN kind IN ('create', 'add') THEN lp_amount ELSE 0 END) AS minted, SUM(fee_in) AS fee_in
+         FROM liquidity_events WHERE market_id = ${marketId} GROUP BY wallet) w
+    WHERE m.id = ${marketId} AND lp.market_id = ${marketId} AND lp.wallet = w.wallet AND tot.minted > 0`;
+}
+
 /* ------------------------------ account mirror ------------------------------ */
 
 export interface MarketSync {
@@ -426,6 +470,8 @@ export async function applyMarketAccount(sql: Sql, m: ChainMarket, slot: number)
     WHERE id = ${m.id} AND last_slot <= ${slot} RETURNING id`;
   if (rows.length === 0) {
     await sql`UPDATE markets SET reconciled_at = now() WHERE id = ${m.id}`;
+  } else {
+    await refreshLpFees(sql, m.id); // the fee pool moves with every trade
   }
   const before = prev[0];
   if (before && m.kind === 'touch' && before.direction === null && m.direction) {
@@ -512,6 +558,8 @@ export async function dropTransactions(sql: Sql, sigs: string[]): Promise<DropRe
       const exists = await t`SELECT 1 FROM markets WHERE id = ${k.marketId}`;
       if (exists.length > 0) await rebuildLp(t, k.wallet, k.marketId);
     }
+    // a dropped deposit changes every provider's share of the fee pool in that market
+    for (const id of new Set(lpKeys.map((k) => k.marketId))) await refreshLpFees(t, id);
   });
   return out;
 }
@@ -622,8 +670,8 @@ export async function sharesAtSlot(t: Sql, marketId: string, slot: number): Prom
       SELECT wallet, side, CASE WHEN direction = 'buy' THEN shares ELSE -shares END AS d FROM trades WHERE market_id = ${marketId} AND slot <= ${slot}
       UNION ALL SELECT wallet, side, -shares FROM redemptions WHERE market_id = ${marketId} AND slot <= ${slot}
       UNION ALL SELECT wallet, s.side, -amount FROM merges, (VALUES ('above'), ('below')) AS s(side) WHERE market_id = ${marketId} AND slot <= ${slot}
-      UNION ALL SELECT wallet, 'above', seed_above FROM liquidity_events WHERE market_id = ${marketId} AND kind = 'create' AND slot <= ${slot}
-      UNION ALL SELECT wallet, 'below', seed_below FROM liquidity_events WHERE market_id = ${marketId} AND kind = 'create' AND slot <= ${slot}
+      UNION ALL SELECT wallet, 'above', seed_above FROM liquidity_events WHERE market_id = ${marketId} AND kind IN ('create', 'add') AND slot <= ${slot}
+      UNION ALL SELECT wallet, 'below', seed_below FROM liquidity_events WHERE market_id = ${marketId} AND kind IN ('create', 'add') AND slot <= ${slot}
       UNION ALL SELECT wallet, side, delta FROM share_transfers WHERE market_id = ${marketId} AND slot <= ${slot}
     ) e GROUP BY wallet, side`;
   const out = new Map<string, Record<Side, bigint>>();

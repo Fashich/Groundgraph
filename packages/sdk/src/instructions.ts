@@ -51,7 +51,7 @@ const sideName = (s: Side): 'above' | 'below' => {
 };
 const outcomeMintOf = (m: MarketAccount, s: Side): PublicKey => (sideName(s) === 'above' ? m.aboveMint : m.belowMint);
 
-/** The accounts of `buy`, `sell`, `merge`, `redeem`, `remove_liquidity` that depend only on (market, user). */
+/** The accounts of `buy`, `sell`, `merge`, `redeem`, `add_liquidity`, `remove_liquidity` that depend only on (market, user). */
 export function userAccounts(m: MarketAccount, user: PublicKey) {
   return {
     userUsdc: ata(m.collateralMint, user),
@@ -143,6 +143,30 @@ export function buildRedeemIx(a: TradeArgs & { side: Side; amount: bigint }): Tr
         outcomeMint,
         userOutcome: ata(outcomeMint, a.user),
         userUsdc: ata(a.market.collateralMint, a.user),
+      },
+    ),
+  ];
+}
+
+/** Deposit into an open pool; creates the depositor's ABOVE, BELOW and LP token accounts when missing. */
+export function buildAddLiquidityIx(a: TradeArgs & { usdcIn: bigint; minLpOut: bigint }): TransactionInstruction[] {
+  const u = userAccounts(a.market, a.user);
+  return [
+    createAtaIx(a.user, a.market.aboveMint, a.user),
+    createAtaIx(a.user, a.market.belowMint, a.user),
+    createAtaIx(a.user, a.market.lpMint, a.user),
+    buildInstruction(
+      'add_liquidity',
+      { usdcIn: a.usdcIn, minLpOut: a.minLpOut },
+      {
+        user: a.user,
+        config: pda.config(),
+        market: a.marketPk,
+        vault: a.market.vault,
+        aboveMint: a.market.aboveMint,
+        belowMint: a.market.belowMint,
+        lpMint: a.market.lpMint,
+        ...u,
       },
     ),
   ];

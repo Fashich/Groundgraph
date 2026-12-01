@@ -69,6 +69,7 @@ export function routeMessage(qc: QueryClient, m: ChannelMsg) {
     const what = meInvalidations(e);
     if (what.includes('account')) {
       void qc.invalidateQueries({ queryKey: ['positions'] });
+      void qc.invalidateQueries({ queryKey: qk.lp });
       void qc.invalidateQueries({ queryKey: qk.activity });
       void qc.invalidateQueries({ queryKey: qk.me });
       void qc.invalidateQueries({ queryKey: ['balance'] });

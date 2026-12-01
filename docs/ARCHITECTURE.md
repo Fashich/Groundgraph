@@ -39,7 +39,7 @@ Groundgraph has four layers: an on-chain program that holds funds and settles ma
 ### On-chain program (`programs/groundgraph`)
 
 - Accounts: `Config`, `FeedAllowlist`, `Market` (PDA from creator and nonce), plus per-market PDAs for the USDC vault, the ABOVE and BELOW mints and the LP mint. Mint and vault authorities are the market PDA.
-- Instructions: `initialize_config` (gated on the program's upgrade authority), `update_config`, `allow_feed`, `disallow_feed`, `create_market`, `buy`, `sell`, `merge`, `settle_close`, `void_market`, `redeem`, `remove_liquidity`. Touch markets, `add_liquidity` and per-user guards are reserved and rejected with `NotEnabledInThisVersion`.
+- Instructions: `initialize_config` (gated on the program's upgrade authority), `update_config`, `allow_feed`, `disallow_feed`, `create_market`, `buy`, `sell`, `merge`, `settle_close`, `void_market`, `redeem`, `add_liquidity`, `remove_liquidity`. Touch markets and per-user guards are reserved and rejected with `NotEnabledInThisVersion`.
 - Pricing, fees and settlement arithmetic are specified in [AMM.md](AMM.md). All math is checked integer math with u128 intermediates and rounding in favor of the pool.
 - Events are emitted with Anchor `emit!` and decoded from `Program data:` log lines by the SDK and the indexer.
 - Security checklist and residual risks: [THREAT_MODEL.md](THREAT_MODEL.md).

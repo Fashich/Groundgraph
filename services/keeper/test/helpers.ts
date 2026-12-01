@@ -147,6 +147,9 @@ export class FakeChain implements ChainReader {
   async getTokenBalance(): Promise<bigint | null> {
     return null;
   }
+  async getMintSupply(): Promise<bigint | null> {
+    return null;
+  }
   async simulate(_tx: VersionedTransaction) {
     return { err: null, logs: [] };
   }

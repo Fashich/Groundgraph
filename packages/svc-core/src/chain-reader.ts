@@ -24,6 +24,8 @@ export interface ChainReader {
   getLatestBlockhash(): Promise<{ blockhash: string; lastValidBlockHeight: number }>;
   /** balance in base units of `owner`'s associated token account for `mint`; null when the account does not exist */
   getTokenBalance(owner: string, mint: string): Promise<bigint | null>;
+  /** supply of a mint in base units (the LP mint of a market); null when the mint does not exist */
+  getMintSupply(mint: string): Promise<bigint | null>;
   simulate(tx: VersionedTransaction): Promise<SimulationResult>;
   /** suggested priority fee in micro-lamports per compute unit */
   getPriorityFee(writable?: string[]): Promise<number>;
@@ -122,6 +124,17 @@ export class RpcChainReader implements ChainReader {
     } catch (err) {
       // a missing token account is a zero balance; any other failure (RPC down) must not look like an empty wallet
       if (/could not find account|account not found|invalid param/i.test((err as Error).message ?? '')) return null;
+      throw err;
+    }
+  }
+
+  async getMintSupply(mint: string): Promise<bigint | null> {
+    try {
+      const s = await this.connection.getTokenSupply(new PublicKey(mint), 'confirmed');
+      return BigInt(s.value.amount);
+    } catch (err) {
+      // as for balances: a missing mint is null, an unreachable node is an error
+      if (/could not find account|account not found|invalid param|not a token mint/i.test((err as Error).message ?? '')) return null;
       throw err;
     }
   }

@@ -14,6 +14,7 @@ import {
   TOKEN_PROGRAM_ID,
   USDC_DECIMALS,
   ata,
+  buildAddLiquidityIx,
   buildAllowFeedIx,
   buildBuyIx,
   buildCreateMarketIx,
@@ -28,6 +29,7 @@ import {
   decodeConfig,
   decodeFeed,
   decodeMarket,
+  lpPayout,
   effectiveStatus,
   encodePriceUpdateV2,
   feedIdFromHex,
@@ -35,6 +37,8 @@ import {
   parseEventsFromLogs,
   pda,
   programErrorName,
+  priceBps,
+  quoteAddLiquidity,
   seedReserves,
   simulateBuy,
   simulateSell,
@@ -264,6 +268,32 @@ describe.skipIf(!enabled)('SDK against the compiled program (LiteSVM)', () => {
     }
   });
 
+  it('add_liquidity fills exactly the SDK quote and keeps the price', () => {
+    const before = market(m1);
+    const lp0 = tokenBalance(ata(before.lpMint, maker!.publicKey)); // the creator holds the whole supply so far
+    const q = quoteAddLiquidity(marketPool(before), before.feePool, lp0, 300n * USDC);
+    const u0 = usdcOf(bob!.publicKey);
+    const a0 = tokenBalance(ata(before.aboveMint, bob!.publicKey));
+    const b0 = tokenBalance(ata(before.belowMint, bob!.publicKey));
+    const r = ok(send(buildAddLiquidityIx({ market: before, marketPk: m1, user: bob!.publicKey, usdcIn: 300n * USDC, minLpOut: q.lpOut }), [bob!]));
+    const after = market(m1);
+    expect([after.reserveAbove, after.reserveBelow]).toEqual([q.poolAfter.reserveAbove, q.poolAfter.reserveBelow]);
+    expect(after.completeSets).toBe(before.completeSets + q.intoSets);
+    expect(after.feePool).toBe(before.feePool + q.feeIn);
+    expect(Math.abs(priceBps(marketPool(after)) - priceBps(marketPool(before)))).toBeLessThanOrEqual(1);
+    expect(usdcOf(bob!.publicKey)).toBe(u0 - 300n * USDC);
+    expect(tokenBalance(ata(after.lpMint, bob!.publicKey))).toBe(q.lpOut);
+    expect(tokenBalance(ata(after.aboveMint, bob!.publicKey)) - a0).toBe(q.sharesAbove);
+    expect(tokenBalance(ata(after.belowMint, bob!.publicKey)) - b0).toBe(q.sharesBelow);
+    expect(tokenBalance(after.vault)).toBe(after.completeSets + after.feePool);
+    const ev = parseEventsFromLogs(r.logs).find((e) => e.name === 'LiquidityAdded')!;
+    expect(ev.data).toMatchObject({ usdcIn: 300n * USDC, intoSets: q.intoSets, feeIn: q.feeIn, lpOut: q.lpOut, sharesAbove: q.sharesAbove, sharesBelow: q.sharesBelow });
+    expect((ev.data as { wallet: PublicKey }).wallet.equals(bob!.publicKey)).toBe(true);
+    // slippage guard on the LP tokens
+    const res = send(buildAddLiquidityIx({ market: after, marketPk: m1, user: bob!.publicKey, usdcIn: 10n * USDC, minLpOut: 1n << 60n }), [bob!]);
+    expect(failName(res)).toBe('SlippageExceeded');
+  });
+
   it('maps program errors to their names', () => {
     const m = market(m1);
     // slippage
@@ -319,10 +349,15 @@ describe.skipIf(!enabled)('SDK against the compiled program (LiteSVM)', () => {
     // The creator redeems the seed BELOW shares and removes all liquidity.
     const mk = tokenBalance(ata(settled.belowMint, maker!.publicKey));
     if (mk > 0n) ok(send(buildRedeemIx({ market: settled, marketPk: m1, user: maker!.publicKey, side: 'below', amount: mk }), [maker!]));
+    // the creator and Bob (who deposited while the market was open) share the LP claim pro rata
     const claim = settled.lpClaimRemaining;
+    const supply = settled.lpSupplyRemaining;
+    const bobLp = tokenBalance(ata(settled.lpMint, bob!.publicKey));
+    expect(supply).toBe(500n * USDC + bobLp);
     const before = usdcOf(maker!.publicKey);
     ok(send(buildRemoveLiquidityIx({ market: settled, marketPk: m1, user: maker!.publicKey, lpAmount: 500n * USDC }), [maker!]));
-    expect(usdcOf(maker!.publicKey) - before).toBe(claim);
+    expect(usdcOf(maker!.publicKey) - before).toBe(lpPayout(claim, 500n * USDC, supply));
+    ok(send(buildRemoveLiquidityIx({ market: market(m1), marketPk: m1, user: bob!.publicKey, lpAmount: bobLp }), [bob!]));
     expect(tokenBalance(settled.vault)).toBe(0n);
   });
 

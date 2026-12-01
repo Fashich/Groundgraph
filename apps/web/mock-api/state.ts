@@ -1,4 +1,4 @@
-import type { ActivityRow, MarketDetail, MarketSummary, PositionRow, Quote, Side, TradeDir, TradeRow, UserSettings, WalletDetail } from '@groundgraph/sdk/api-types';
+import type { ActivityRow, LpPositionRow, LpQuote, MarketDetail, MarketSummary, PositionRow, Quote, Side, TradeDir, TradeRow, UserSettings, WalletDetail } from '@groundgraph/sdk/api-types';
 import * as amm from './amm';
 import {
   ASSETS,
@@ -88,6 +88,10 @@ export class MockState {
   nonces = new Map<string, { nonce: string; issuedAt: number; exp: number }>();
   balances = new Map<string, bigint>();
   positions = new Map<string, Map<string, Pos>>();
+  /** wallet -> market -> LP holding */
+  lp = new Map<string, Map<string, { lp: bigint; deposited: bigint; withdrawn: bigint; feeIn: bigint }>>();
+  /** market -> LP supply; a market nobody deposited into reads its supply as max(ra, rb) (the creator's tokens) */
+  lpSupply = new Map<string, bigint>();
   redeemedRows = new Map<string, PositionRow[]>();
   activity = new Map<string, ActivityRow[]>();
   settings = new Map<string, Settings>();
@@ -116,6 +120,8 @@ export class MockState {
     this.nonces.clear();
     this.balances.clear();
     this.positions.clear();
+    this.lp.clear();
+    this.lpSupply.clear();
     this.redeemedRows.clear();
     this.activity.clear();
     this.settings.clear();
@@ -438,6 +444,124 @@ export class MockState {
     this.recordFlow(m, r.gross);
     this.log(wallet, { type: 'sell', marketId: m.id, summary: `Sold ${side.toUpperCase()} · ${m.question}` });
     return this.pushTrade(m, wallet, side, 'sell', r.gross, shares, r.fee);
+  }
+
+  /* ------------------------------ liquidity ------------------------------ */
+
+  supplyOf(m: MockMarket): bigint {
+    return this.lpSupply.get(m.id) ?? (m.pool.ra > m.pool.rb ? m.pool.ra : m.pool.rb);
+  }
+
+  lpOf(wallet: string, marketId: string) {
+    let byMarket = this.lp.get(wallet);
+    if (!byMarket) {
+      byMarket = new Map();
+      this.lp.set(wallet, byMarket);
+    }
+    let h = byMarket.get(marketId);
+    if (!h) {
+      h = { lp: 0n, deposited: 0n, withdrawn: 0n, feeIn: 0n };
+      byMarket.set(marketId, h);
+    }
+    return h;
+  }
+
+  lpQuote(m: MockMarket, usdc: bigint, slippageBps: number, wallet: string | null): LpQuote {
+    const r = amm.addLiquidity(m.pool, m.feeFeePool, this.supplyOf(m), usdc);
+    if (!r) throw new ApiFail(422, 'below_min_trade', 'This deposit is too small to mint an LP token.');
+    const held = wallet ? (this.lp.get(wallet)?.get(m.id)?.lp ?? 0n) : 0n;
+    const after = this.supplyOf(m) + r.lpOut;
+    const warnings: string[] = [];
+    if (wallet && this.balance(wallet) > 0n && usdc * 4n > this.balance(wallet)) warnings.push('large_vs_balance');
+    return {
+      marketId: m.id,
+      usdcIn: usdc.toString(),
+      intoSets: r.intoSets.toString(),
+      feeIn: r.feeIn.toString(),
+      lpOut: r.lpOut.toString(),
+      minLpOut: ((r.lpOut * BigInt(10_000 - slippageBps)) / 10_000n).toString(),
+      slippageBps,
+      sharesAbove: r.sharesAbove.toString(),
+      sharesBelow: r.sharesBelow.toString(),
+      priceAbove: amm.priceAbove(r.pool),
+      poolShareAfter: Number(((held + r.lpOut) * 1_000_000n) / after) / 1_000_000,
+      warnings,
+    };
+  }
+
+  applyAddLiquidity(wallet: string, m: MockMarket, usdc: bigint) {
+    const supply = this.supplyOf(m);
+    const r = amm.addLiquidity(m.pool, m.feeFeePool, supply, usdc);
+    if (!r) throw new Error('add_liquidity');
+    const price = amm.priceAbove(m.pool);
+    m.pool = r.pool;
+    m.completeSets += r.intoSets;
+    m.feeFeePool += r.feeIn;
+    this.lpSupply.set(m.id, supply + r.lpOut);
+    this.balances.set(wallet, this.balance(wallet) - usdc);
+    const h = this.lpOf(wallet, m.id);
+    h.lp += r.lpOut;
+    h.deposited += usdc;
+    h.feeIn += r.feeIn;
+    // the tokens sent back are a position carried at the pool price, like the indexer does
+    const pos = this.walletPositions(wallet);
+    for (const [side, n, px] of [['above', r.sharesAbove, price], ['below', r.sharesBelow, 1 - price]] as const) {
+      if (n === 0n) continue;
+      const k = `${m.id}|${side}`;
+      const cur = pos.get(k) ?? { shares: 0n, cost: 0n };
+      pos.set(k, { shares: cur.shares + n, cost: cur.cost + BigInt(Math.round(Number(n) * px)) });
+    }
+    this.setting(wallet).spent += usdc;
+  }
+
+  /** What all `lp` tokens are paid once the market resolved: the frozen LP claim, pro rata. */
+  lpClaim(m: MockMarket, lp: bigint): bigint {
+    const supply = this.supplyOf(m);
+    if (supply === 0n) return 0n;
+    const fee = m.feeFeePool;
+    const claim =
+      m.status === 'settled' ? (m.outcome === 'above' ? m.pool.ra : m.pool.rb) + fee : m.completeSets + fee - (2n * m.completeSets - m.pool.ra - m.pool.rb + 1n) / 2n;
+    return (claim * lp) / supply;
+  }
+
+  applyRemoveLiquidity(wallet: string, m: MockMarket, lp: bigint) {
+    const h = this.lpOf(wallet, m.id);
+    const take = lp > h.lp ? h.lp : lp;
+    const pay = this.lpClaim(m, take);
+    const supply = this.supplyOf(m);
+    // the claim is frozen at resolution: lower it with the supply so later exits are paid the same rate
+    m.feeFeePool -= (m.feeFeePool * take) / supply;
+    m.pool = { ra: m.pool.ra - (m.pool.ra * take) / supply, rb: m.pool.rb - (m.pool.rb * take) / supply };
+    m.completeSets -= (m.completeSets * take) / supply;
+    this.lpSupply.set(m.id, supply - take);
+    h.lp -= take;
+    h.withdrawn += pay;
+    this.balances.set(wallet, this.balance(wallet) + pay);
+    return pay;
+  }
+
+  lpRows(wallet: string): LpPositionRow[] {
+    const out: LpPositionRow[] = [];
+    for (const [id, h] of this.lp.get(wallet) ?? []) {
+      const m = this.market(id);
+      const supply = this.supplyOf(m);
+      const resolved = m.status === 'settled' || m.status === 'voided';
+      const share = supply === 0n ? 0n : (m.feeFeePool * h.lp) / supply;
+      out.push({
+        marketId: m.id,
+        question: m.question,
+        status: m.status,
+        outcome: m.outcome,
+        lpTokens: h.lp.toString(),
+        poolShare: supply === 0n ? 0 : Number((h.lp * 1_000_000n) / supply) / 1_000_000,
+        feesEarned: (share > h.feeIn ? share - h.feeIn : 0n).toString(),
+        deposited: h.deposited.toString(),
+        withdrawn: h.withdrawn.toString(),
+        claimable: resolved ? this.lpClaim(m, h.lp).toString() : null,
+        endsAt: new Date(m.settleTs).toISOString(),
+      });
+    }
+    return out;
   }
 
   /** Test control: settle with an outcome, or void without one. No-op on a market that already resolved. */

@@ -7,6 +7,10 @@ import type {
   BuildCreateReq,
   BuildMergeReq,
   BuildRedeemReq,
+  BuildAddLiquidityReq,
+  BuildRemoveLiquidityReq,
+  LpPositionRow,
+  LpQuote,
   FairValueInfo,
   GraphPayload,
   MarketDetail,
@@ -144,6 +148,8 @@ export const api = {
   fairValue: (p: { asset: string; target: number; settleTs: string; kind: string; direction?: string }) =>
     request<FairValueInfo>('GET', '/fair-value', { query: { asset: p.asset, target: p.target, settleTs: p.settleTs, kind: p.kind, direction: p.direction } }),
   assets: () => request<AssetRow[]>('GET', '/assets'),
+  lpQuote: (id: string, p: { amount: string; slippageBps: number }, signal?: AbortSignal) =>
+    request<LpQuote>('GET', `/markets/${encodeURIComponent(id)}/lp-quote`, { query: { amount: p.amount, slippageBps: p.slippageBps }, signal }),
 
   /* transactions */
   txBuy: (b: BuildBuySellReq) => request<UnsignedTx>('POST', '/tx/buy', { body: b }),
@@ -151,6 +157,8 @@ export const api = {
   txMerge: (b: BuildMergeReq) => request<UnsignedTx>('POST', '/tx/merge', { body: b }),
   txRedeem: (b: BuildRedeemReq) => request<UnsignedTx>('POST', '/tx/redeem', { body: b }),
   txCreate: (b: BuildCreateReq) => request<UnsignedTx>('POST', '/tx/create', { body: b }),
+  txAddLiquidity: (b: BuildAddLiquidityReq) => request<UnsignedTx>('POST', '/tx/add-liquidity', { body: b }),
+  txRemoveLiquidity: (b: BuildRemoveLiquidityReq) => request<UnsignedTx>('POST', '/tx/remove-liquidity', { body: b }),
 
   /* radar */
   radar: (q: { minScore?: number; cluster?: string | number; crowd?: boolean } = {}) => request<GraphPayload>('GET', '/radar/wallets', { query: { minScore: q.minScore, cluster: q.cluster === 'all' ? undefined : q.cluster, crowd: q.crowd } }),
@@ -160,6 +168,7 @@ export const api = {
   /* account */
   me: () => request<MeResp>('GET', '/me'),
   positions: (tab: 'open' | 'redeem' | 'resolved') => request<PositionRow[]>('GET', '/me/positions', { query: { tab } }),
+  myLp: () => request<LpPositionRow[]>('GET', '/me/lp'),
   activity: (cursor?: string | null) => request<Paged<ActivityRow>>('GET', '/me/activity', { query: { cursor } }),
   putSettings: (b: { dailyLimitUsdc: string | null; sessionReminder: boolean }) => request<UserSettings>('PUT', '/me/settings', { body: b }),
   startBreak: (days: 1 | 7 | 30) => request<UserSettings>('POST', '/me/break', { body: { days } }),

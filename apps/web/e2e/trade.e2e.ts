@@ -89,7 +89,7 @@ test.describe('market page: quote and trade', () => {
     await mockConfig({ geoBlockTx: true });
     await page.getByTestId('trade-cta').click();
     await expect(page.getByText('Not available in your region')).toBeVisible();
-    await expect(page.getByText(/Selling, merging and redeeming always work/)).toBeVisible();
+    await expect(page.getByText(/Selling, merging, redeeming and withdrawing always work/)).toBeVisible();
     expect(wallet.signedTx).toBe(0);
   });
 

@@ -1,5 +1,5 @@
 import { createDb, type DbHandle, type Sql } from '@groundgraph/db';
-import { encodeMarket, encodeEventLogs, type GgEvent } from '@groundgraph/sdk';
+import { encodeMarket, encodeEventLogs, priceBps, quoteAddLiquidity, type GgEvent } from '@groundgraph/sdk';
 import {
   assetBySymbol,
   CH,
@@ -259,6 +259,27 @@ export const ev = {
   },
   liquidity(m: MarketFixture, wallet: string, lpAmount: bigint, usdc: bigint, isAdd = false): GgEvent {
     return { name: 'LiquidityChanged', data: { market: new PublicKey(m.id), wallet: new PublicKey(wallet), lpAmount, usdc, isAdd } } as GgEvent;
+  },
+  /** A deposit exactly as the program computes it from the pool state (quoteAddLiquidity). */
+  added(m: MarketFixture, wallet: string, pool: { ra: bigint; rb: bigint; feePool: bigint; lpSupply: bigint }, usdcIn: bigint, ts = 1_800_000_200): GgEvent {
+    const q = quoteAddLiquidity({ reserveAbove: pool.ra, reserveBelow: pool.rb }, pool.feePool, pool.lpSupply, usdcIn);
+    return {
+      name: 'LiquidityAdded',
+      data: {
+        market: new PublicKey(m.id),
+        wallet: new PublicKey(wallet),
+        usdcIn,
+        intoSets: q.intoSets,
+        feeIn: q.feeIn,
+        lpOut: q.lpOut,
+        sharesAbove: q.sharesAbove,
+        sharesBelow: q.sharesBelow,
+        reserveAbove: q.poolAfter.reserveAbove,
+        reserveBelow: q.poolAfter.reserveBelow,
+        priceAfterBps: priceBps(q.poolAfter),
+        ts: BigInt(ts),
+      },
+    } as GgEvent;
   },
 };
 

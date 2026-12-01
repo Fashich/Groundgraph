@@ -25,6 +25,7 @@ enum Kind {
     Merge,
     Redeem,
     RemoveLiquidity,
+    AddLiquidity,
     Settle,
     Void,
 }
@@ -53,6 +54,7 @@ fn kind() -> impl Strategy<Value = Kind> {
         2 => Just(Kind::Merge),
         2 => Just(Kind::Redeem),
         2 => Just(Kind::RemoveLiquidity),
+        2 => Just(Kind::AddLiquidity),
         1 => Just(Kind::Settle),
         1 => Just(Kind::Void),
     ]
@@ -101,6 +103,23 @@ fn victim_balances(w: &World) -> Vec<(String, Option<u64>)> {
     out
 }
 
+/// LP claims (ABOVE wins, BELOW wins, void) and LP supply of an open market; None once it is resolved.
+fn lp_claims_per_token(w: &World, m: &MarketRef) -> Option<([u128; 3], u128)> {
+    let f = w.env.market(m);
+    if f.e("status") != "open" {
+        return None;
+    }
+    let (n, ra, rb, fee) = (f.u("complete_sets"), f.u("reserve_above"), f.u("reserve_below"), f.u("fee_pool"));
+    Some((
+        [
+            math::settled_lp_claim(true, ra, rb, fee).unwrap() as u128,
+            math::settled_lp_claim(false, ra, rb, fee).unwrap() as u128,
+            math::void_lp_claim(n, ra, rb, fee).unwrap() as u128,
+        ],
+        w.env.mint_supply(&m.lp) as u128,
+    ))
+}
+
 fn check_markets(w: &World) {
     for m in &w.markets {
         let f = w.env.market(m);
@@ -141,6 +160,7 @@ fn build(w: &World, kind: Kind, user: &Addr, m: &MarketRef, side: u8, amount: u6
         Kind::Merge => e.merge_ix(user, m, amount),
         Kind::Redeem => e.redeem_ix(user, m, side, amount),
         Kind::RemoveLiquidity => e.remove_liquidity_ix(user, m, amount),
+        Kind::AddLiquidity => e.add_liquidity_ix(user, m, amount % (5_000 * USDC) + 1, 0),
         Kind::Settle => e.settle_ix(user, m, price),
         Kind::Void => e.void_ix(user, m),
     }
@@ -193,6 +213,7 @@ fn attack_signed(w: &mut World, kind: Kind, damage: Damage, on_second: bool, sid
         }
     }
     let before = victim_balances(w);
+    let claims_before = lp_claims_per_token(w, &m);
     let payer = w.env.clone_kp(ATTACKER);
     let co = cosigner.map(|c| w.env.clone_kp(c));
     let extra: Vec<&Kp> = co.iter().collect();
@@ -209,6 +230,13 @@ fn attack_signed(w: &mut World, kind: Kind, damage: Damage, on_second: bool, sid
     let after = victim_balances(w);
     for ((name, b), (_, a)) in before.iter().zip(after.iter()) {
         assert_eq!(b, a, "{name} changed after an attacker transaction ({kind:?}, {damage:?}, ok={}): {ix:?}", r.is_ok());
+    }
+    // a deposit by anyone never lowers what the LP tokens the victims hold are worth, in any outcome (trades may: the
+    // pool is their counterparty)
+    if let (Kind::AddLiquidity, Some(c0), Some(c1)) = (kind, claims_before, lp_claims_per_token(w, &m)) {
+        for k in 0..3 {
+            assert!(c1.0[k] * c0.1 + c0.1 >= c0.0[k] * c1.1, "LP claim per token fell in outcome {k} after {kind:?} ({damage:?})");
+        }
     }
     if matches!(damage, Damage::VictimWithoutSignature(_)) && cosigner.is_none() {
         assert!(r.is_err(), "{kind:?} for a victim went through without the victim's signature");

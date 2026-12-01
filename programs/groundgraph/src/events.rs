@@ -81,6 +81,27 @@ pub struct LiquidityChanged {
     pub is_add: bool,
 }
 
+/// A deposit into an open pool (add_liquidity). LiquidityChanged keeps describing creation and post-settlement exits.
+#[event]
+pub struct LiquidityAdded {
+    pub market: Pubkey,
+    pub wallet: Pubkey,
+    /// everything the depositor paid
+    pub usdc_in: u64,
+    /// of which became complete sets
+    pub into_sets: u64,
+    /// of which topped up the fee pool
+    pub fee_in: u64,
+    pub lp_out: u64,
+    /// outcome tokens sent to the depositor
+    pub shares_above: u64,
+    pub shares_below: u64,
+    pub reserve_above: u64,
+    pub reserve_below: u64,
+    pub price_after_bps: u32,
+    pub ts: i64,
+}
+
 #[event]
 pub struct ConfigUpdated {
     pub admin: Pubkey,

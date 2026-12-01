@@ -92,12 +92,21 @@ describe('normalizeEvent against the SDK event codec', () => {
     expect(n).toEqual({ name: 'Trade', market: market.toBase58(), wallet: wallet.toBase58(), side: 'below', isBuy: false, usdc: 5n, shares: 9n, feeUsdc: 1n, feeBps: 100, priceAfterBps: 4321, reserveAbove: 10n, reserveBelow: 20n, ts: 1_800_000_000 });
   });
 
-  it('Settled, Voided, Redeemed, Merged, LiquidityChanged', () => {
+  it('Settled, Voided, Redeemed, Merged, LiquidityChanged, LiquidityAdded', () => {
     expect(roundTrip({ name: 'Settled', data: { market, outcome: 'below', price: 123n, expo: -8, publishTs: 9n, lpClaim: 4n } } as GgEvent)).toEqual({ name: 'Settled', market: market.toBase58(), outcome: 'below', price: 123n, expo: -8, publishTs: 9, lpClaim: 4n });
     expect(roundTrip({ name: 'Voided', data: { market, lpClaim: 4n } } as GgEvent)).toEqual({ name: 'Voided', market: market.toBase58(), lpClaim: 4n });
     expect(roundTrip({ name: 'Redeemed', data: { market, wallet, side: 'above', shares: 3n, usdc: 3n } } as GgEvent)).toMatchObject({ name: 'Redeemed', side: 'above', shares: 3n });
     expect(roundTrip({ name: 'Merged', data: { market, wallet, amount: 8n } } as GgEvent)).toMatchObject({ name: 'Merged', amount: 8n });
     expect(roundTrip({ name: 'LiquidityChanged', data: { market, wallet, lpAmount: 5n, usdc: 6n, isAdd: false } } as GgEvent)).toMatchObject({ name: 'LiquidityChanged', isAdd: false, lpAmount: 5n });
+    expect(
+      roundTrip({
+        name: 'LiquidityAdded',
+        data: { market, wallet, usdcIn: 330n, intoSets: 320n, feeIn: 10n, lpOut: 100n, sharesAbove: 0n, sharesBelow: 80n, reserveAbove: 900n, reserveBelow: 300n, priceAfterBps: 2500, ts: 1_800_000_000n },
+      } as GgEvent),
+    ).toEqual({
+      name: 'LiquidityAdded', market: market.toBase58(), wallet: wallet.toBase58(), usdcIn: 330n, intoSets: 320n, feeIn: 10n, lpOut: 100n, sharesAbove: 0n,
+      sharesBelow: 80n, reserveAbove: 900n, reserveBelow: 300n, priceAfterBps: 2500, ts: 1_800_000_000,
+    });
   });
 
   it('MarketCreated', () => {

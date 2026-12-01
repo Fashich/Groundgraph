@@ -23,6 +23,8 @@ export const apiEnvShape = {
   DEFAULT_DAILY_LIMIT_USDC: intEnv(500, 0, 1_000_000),
   ORACLE_STALE_SECS: intEnv(60, 5, 3600),
   SIMULATE_TX: boolEnv(true),
+  /** Deposits into open pools. Turn on once the deployed program has add_liquidity (docs/VERSIONS.md); withdrawals never need it. */
+  ADD_LIQUIDITY: boolEnv(false),
   MAX_PRIORITY_FEE_MICROLAMPORTS: intEnv(200_000, 0, 50_000_000),
   DEFAULT_PRIORITY_FEE_MICROLAMPORTS: intEnv(5_000, 0, 50_000_000),
   FAUCET_KEYPAIR: optStr(),

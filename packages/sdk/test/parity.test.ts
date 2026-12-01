@@ -15,6 +15,7 @@ import {
   priceBps,
   quoteBuy,
   quoteSell,
+  quoteAddLiquidity,
   seedReserves,
   updateEma,
   voidLpClaim,
@@ -149,6 +150,28 @@ describe('small functions parity', () => {
       );
       expect(r, JSON.stringify(c)).toEqual(c.out);
     }
+  });
+  it('quoteAddLiquidity', () => {
+    let ok = 0;
+    const errs = new Set<string>();
+    for (const c of vectors.quoteAddLiquidity) {
+      const pool = { reserveAbove: B(c.ra), reserveBelow: B(c.rb) };
+      const call = () => quoteAddLiquidity(pool, B(c.feePool), B(c.lpSupply), B(c.usdcIn));
+      if ('error' in c) {
+        expect(thrownCode(call), JSON.stringify(c)).toBe(c.error);
+        errs.add(c.error!);
+        continue;
+      }
+      const q = call();
+      const o = c.out!;
+      expect(
+        [q.intoSets, q.feeIn, q.poolAfter.reserveAbove, q.poolAfter.reserveBelow, q.sharesAbove, q.sharesBelow, q.lpOut],
+        JSON.stringify(c),
+      ).toEqual([o.intoSets, o.feeIn, o.ra, o.rb, o.sharesAbove, o.sharesBelow, o.lpOut].map(B));
+      ok++;
+    }
+    expect(ok).toBeGreaterThan(300);
+    expect([...errs].sort()).toEqual(['Overflow', 'ReserveEmpty', 'ReserveTooLarge', 'ZeroAmount']);
   });
   it('voidLpClaim', () => {
     for (const c of vectors.voidLpClaim) {

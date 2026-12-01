@@ -53,7 +53,7 @@ export function TradingLimits({ me, readOnly }: { me: MeResp; readOnly: boolean 
     try {
       apply(await api.startBreak(days));
       setAsk(null);
-      toast({ tone: 'success', title: 'Break started', body: 'Buying and creating are paused. Selling and redeeming still work.' });
+      toast({ tone: 'success', title: 'Break started', body: 'Buying, creating and adding liquidity are paused. Selling, redeeming and withdrawing still work.' });
     } catch (e) {
       toast({ tone: 'error', title: 'Could not start the break', body: (e as Error).message });
     } finally {
@@ -108,7 +108,7 @@ export function TradingLimits({ me, readOnly }: { me: MeResp; readOnly: boolean 
         {onBreak ? (
           <div data-component="BreakActive" role="status" className="flex flex-col gap-1.5 rounded-xl border border-above/25 bg-above/[0.06] p-3 text-[13px] leading-[1.45] text-ink-2">
             <span>
-              Break active until <b className="font-semibold text-above-text">{fmtDT(st.breakUntil!)}</b>. Buying and creating resume automatically. A break can be extended, never shortened.
+              Break active until <b className="font-semibold text-above-text">{fmtDT(st.breakUntil!)}</b>. Buying, creating and adding liquidity resume automatically. A break can be extended, never shortened.
             </span>
           </div>
         ) : null}

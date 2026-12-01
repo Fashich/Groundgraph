@@ -189,6 +189,25 @@ export function largeVsBalance(amountUsdc: number, balanceUsdc: number | null, t
   return share > threshold ? Math.round(share * 100) : null;
 }
 
+export interface LiquidityCta {
+  label: string;
+  disabled: boolean;
+  action: 'deposit' | 'connect' | 'reconnect' | 'none';
+}
+
+/** The deposit button of the liquidity panel. A deposit puts money into a market, so a break pauses it like a buy. */
+export function liquidityCta(s: { session: 'none' | 'loading' | 'view' | 'reconnect' | 'sign'; onBreak: boolean; amount: number | null; balance: number | null; busy: boolean }): LiquidityCta {
+  if (s.session === 'loading') return { label: 'Checking session', disabled: true, action: 'none' };
+  if (s.session === 'none') return { label: 'Connect wallet to add liquidity', disabled: false, action: 'connect' };
+  if (s.session === 'view') return { label: 'View-only · connect a signing wallet', disabled: false, action: 'connect' };
+  if (s.session === 'reconnect') return { label: 'Reconnect wallet to add liquidity', disabled: false, action: 'reconnect' };
+  if (s.onBreak) return { label: 'On a break · deposits paused', disabled: true, action: 'none' };
+  if (s.amount == null || s.amount <= 0) return { label: 'Enter an amount', disabled: true, action: 'none' };
+  if (s.amount < MIN_TRADE_USDC) return { label: `Minimum deposit is ${MIN_TRADE_USDC} USDC`, disabled: true, action: 'none' };
+  if (s.balance != null && s.amount > s.balance + 1e-9) return { label: 'Not enough USDC', disabled: true, action: 'none' };
+  return { label: `Add ${s.amount.toLocaleString('en-US', { style: 'currency', currency: 'USD' })} of liquidity`, disabled: s.busy, action: 'deposit' };
+}
+
 /** Whether the radar favors ABOVE (edge > 0), BELOW (edge < 0) or neither. */
 export function radarFavors(edge: number | null): Side | null {
   if (edge == null || edge === 0) return null;

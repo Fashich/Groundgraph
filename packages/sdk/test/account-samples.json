@@ -22,6 +22,7 @@
     "ConfigUpdated": "28f1e67a0b13c6c2",
     "FeedAllowlist": "18dc4a3995158bd8",
     "FeedUpdated": "c83cbe56f7093251",
+    "LiquidityAdded": "9a1add6cee40d9a1",
     "LiquidityChanged": "8484c1d60c63281c",
     "Market": "dbbed53700e3c69a",
     "MarketCreated": "58b882e7e254063a",
@@ -32,6 +33,23 @@
     "Voided": "2030a35f475b56b3"
   },
   "events": {
+    "LiquidityAdded": {
+      "decoded": {
+        "feeIn": "4000000",
+        "intoSets": "396000000",
+        "lpOut": "250000000",
+        "market": "AViF5x7Qy8qvDWZ3H2kQ9dcvCMaHuE46q7ea5CSQA1Ts",
+        "priceAfterBps": 4000,
+        "reserveAbove": "900000000",
+        "reserveBelow": "600000000",
+        "sharesAbove": "0",
+        "sharesBelow": "120000000",
+        "ts": 1800000456,
+        "usdcIn": "400000000",
+        "wallet": "Ay3z7DvvvT7RokXPmMfzp4s3zaB7ozMMtjAZ9kLyEAke"
+      },
+      "hex": "9a1add6cee40d9a18d1414141414141414141414141414141414141414141414141414141414144e941515151515151515151515151515151515151515151515151515151515154f0084d71700000000007b9a170000000000093d000000000080b2e60e000000000000000000000000000e27070000000000e9a435000000000046c32300000000a00f0000c8d3496b00000000"
+    },
     "LiquidityChanged": {
       "decoded": {
         "isAdd": false,

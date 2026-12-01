@@ -1,5 +1,5 @@
 import { assetBySymbol, listAssetFeeds, parseU64, readSettleableAssets } from '@groundgraph/svc-core';
-import type { Quote } from '@groundgraph/sdk/api-types';
+import type { LpQuote, Quote } from '@groundgraph/sdk/api-types';
 import type { FastifyPluginAsync } from 'fastify';
 import { type ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
@@ -9,6 +9,7 @@ import { ApiHttpError, fail } from '../errors';
 import {
   AssetSchema,
   FairValueInfoSchema,
+  LpQuoteSchema,
   MarketDetailSchema,
   MarketSummarySchema,
   MarketWalletRowSchema,
@@ -21,7 +22,7 @@ import { computeFairValue } from '../services/fairvalue';
 import { checkBuyGate } from '../services/limits';
 import { getMarketDetail, getMarketRow, listMarkets, marketTrades, marketWallets } from '../services/markets';
 import { allOracles, isOracleStale, readOracle } from '../services/oracle';
-import { computeQuote, loadMarketState, marketClosedFor } from '../services/quote';
+import { assertDepositsEnabled, computeLpQuote, computeQuote, loadMarketState, marketClosedFor } from '../services/quote';
 import { DEFAULT_SLIPPAGE_BPS } from '../services/txbuild';
 
 const boolQ = z.preprocess((v) => (v === undefined ? undefined : v === true || v === 'true' || v === '1'), z.boolean().optional());
@@ -137,6 +138,40 @@ export const marketRoutes = (ctx: AppContext): FastifyPluginAsync => async (inst
         }
       }
       return { ...calc.quote, warnings };
+    },
+  );
+
+  app.get(
+    '/markets/:id/lp-quote',
+    {
+      schema: {
+        tags: ['markets'],
+        params: idParam,
+        querystring: z.object({ amount: U64, slippageBps: z.coerce.number().int().min(1).max(5000).default(DEFAULT_SLIPPAGE_BPS) }),
+        response: { 200: LpQuoteSchema },
+      },
+    },
+    async (req): Promise<LpQuote> => {
+      assertDepositsEnabled(ctx.cfg.ADD_LIQUIDITY);
+      // a deposit needs the exact pool and LP supply: the indexer's copy is not good enough
+      const state = await loadMarketState(ctx, req.params.id, { requireChain: true });
+      if (!state || !state.chain) return fail('not_found', 'Market not found');
+      const nowSec = Math.floor(ctx.now().getTime() / 1000);
+      const closed = marketClosedFor(state, 'buy', nowSec);
+      if (closed) return fail('market_closed', closed);
+      const amt = parseU64(req.query.amount);
+      const supply = await ctx.chain.getMintSupply(state.chain.lpMint);
+      if (supply === null) return fail('not_found', 'The LP mint of this market was not found');
+      const wallet = req.session?.wallet;
+      const held = wallet ? ((await ctx.chain.getTokenBalance(wallet, state.chain.lpMint).catch(() => null)) ?? 0n) : 0n;
+      const { quote } = computeLpQuote(state.chain, supply, amt, req.query.slippageBps, held);
+      if (wallet && req.session!.mode === 'sign') {
+        const gate = await checkBuyGate(ctx, wallet, amt);
+        if (!gate.ok) quote.warnings.push(gate.code === 'break_active' ? 'break_active' : 'daily_limit');
+        const bal = await ctx.chain.getTokenBalance(wallet, state.chain.collateralMint).catch(() => null);
+        if (bal !== null && bal > 0n && amt * 4n > bal) quote.warnings.push('large_vs_balance');
+      }
+      return quote;
     },
   );
 

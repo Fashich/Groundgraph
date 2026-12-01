@@ -25,6 +25,8 @@ test.describe('create market (Close kind only)', () => {
   test('step 1 asks for a target price, then the question previews in plain words', async ({ page }) => {
     await connectWallet(page, '/create');
     await page.getByTestId('asset-SOL').click();
+    // the page prefills a target once the spot price arrives: clear it only after that, or the prefill refills it
+    await expect(page.locator('#target-price')).toHaveValue(/\d/);
     await page.locator('#target-price').fill('');
     // the button is aria-disabled (not disabled) so the validation message can show, which Playwright treats as not enabled
     await page.getByTestId('create-next').click({ force: true });

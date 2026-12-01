@@ -5,6 +5,7 @@ Postgres 16 access for the services: drizzle schema (`src/schema.ts`), a `postgr
 - `migrations/0001_init.sql` is the canonical schema and is **never edited**. Every change is a new numbered file that is idempotent (`IF NOT EXISTS`) and additive.
 - `migrations/0002_services.sql`: market state mirrored from the account (EMA, settle exponent, LP claim, `last_slot`), `finalized` and `slot` tracking on trades, redemptions and merges, the `merges` and `user_activity` tables, query indexes.
 - `migrations/0002_services_indexer.sql`: `liquidity_events`, `markets.created_slot`, `markets.created_finalized`, extra indexes. Migrations apply in **lexical order** (a file that depends on another must sort after it).
+- `migrations/0008_add_liquidity.sql`: `liquidity_events.fee_in` for deposits into open pools (kind `add`, which reuses `seed_above`, `seed_below` and `p0_bps` for the outcome tokens sent back and the price they are carried at) and the definition of `lp_positions.fees_earned`.
 - `runMigrations(sql)` applies files once each (checksum recorded in `schema_migrations`) inside a transaction under an advisory lock, so the API, indexer and keeper may all call it on boot.
 - Client settings: `int8` columns become JavaScript numbers, `numeric` stays a string (use `BigInt`), column names are camel-cased on read.
 

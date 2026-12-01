@@ -7,6 +7,8 @@ export const env = {
   usdcMint: process.env.NEXT_PUBLIC_USDC_MINT || '',
   programId: process.env.NEXT_PUBLIC_PROGRAM_ID || '',
   tosVersion: process.env.NEXT_PUBLIC_TOS_VERSION || '2026-10-01',
+  /** Deposit form of the liquidity panel; on once the deployed program has add_liquidity (ADD_LIQUIDITY in .env). */
+  addLiquidity: ['1', 'true', 'yes', 'on'].includes((process.env.NEXT_PUBLIC_ADD_LIQUIDITY || '').toLowerCase()),
 } as const;
 
 /** WebSocket URL: explicit env wins, otherwise ws://localhost:8787/ws in dev and same-origin /ws in production. */

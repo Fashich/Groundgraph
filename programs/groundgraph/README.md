@@ -48,11 +48,12 @@ src/instructions/       admin, create_market, trade (buy, sell, merge), settle (
 | `settle_close()` | anyone | at or after `settle_ts` with a fully verified `PriceUpdateV2` published in `[settle_ts, settle_ts + max_staleness_secs]`; strictly above the target means ABOVE |
 | `void_market()` | anyone | `settle_ts + 3600` or later while still Open |
 | `redeem(side, amount)` | holders | Settled: winning side at 1 USDC; Voided: either side at 0.5 USDC |
+| `add_liquidity(usdc_in, min_lp_out)` | anyone | while Open and before `trading_end_ts`, at least 1 USDC; mints LP tokens and returns the outcome tokens the pool does not keep, without moving the price or diluting earlier providers (docs/AMM.md section 6); blocked while paused |
 | `remove_liquidity(lp_amount)` | LP holders | after Settled or Voided, pro rata share of the frozen LP claim |
 
-Reserved and rejected with `NotEnabledInThisVersion`: Touch markets (`kind = touch`), `add_liquidity` and the UserGuard fields.
+Reserved and rejected with `NotEnabledInThisVersion`: Touch markets (`kind = touch`) and the UserGuard fields.
 
-Events: `MarketCreated`, `Trade`, `Settled`, `Voided`, `Redeemed`, `Merged`, `LiquidityChanged` (emitted by remove_liquidity; add_liquidity is reserved), `ConfigUpdated`, `FeedUpdated`.
+Events: `MarketCreated`, `Trade`, `Settled`, `Voided`, `Redeemed`, `Merged`, `LiquidityChanged` (emitted by remove_liquidity), `LiquidityAdded` (add_liquidity: amounts, LP tokens, returned shares, reserves and price after), `ConfigUpdated`, `FeedUpdated`.
 
 ## Build and test
 

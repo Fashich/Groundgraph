@@ -17,6 +17,7 @@ import {
   buildMergeIx,
   buildRedeemIx,
   buildRemoveLiquidityIx,
+  buildAddLiquidityIx,
   buildSellIx,
   buildSettleCloseIx,
   buildUpdateConfigIx,
@@ -63,9 +64,9 @@ describe('IDL integrity', () => {
   it('discriminators follow the Anchor convention', () => {
     for (const ix of IDL.instructions) expect(Buffer.from(ix.discriminator).toString('hex'), ix.name).toBe(disc(ix.name).toString('hex'));
   });
-  it('exposes the Phase 1 instruction set only', () => {
+  it('exposes exactly the instructions the program implements', () => {
     expect(IDL.instructions.map((i) => i.name).sort()).toEqual(
-      ['allow_feed', 'buy', 'create_market', 'disallow_feed', 'initialize_config', 'merge', 'redeem', 'remove_liquidity', 'sell', 'settle_close', 'update_config', 'void_market'],
+      ['add_liquidity', 'allow_feed', 'buy', 'create_market', 'disallow_feed', 'initialize_config', 'merge', 'redeem', 'remove_liquidity', 'sell', 'settle_close', 'update_config', 'void_market'],
     );
   });
   it('program id matches the IDL address', () => {
@@ -106,7 +107,7 @@ describe('buy', () => {
   });
 });
 
-describe('sell, merge, redeem, remove_liquidity', () => {
+describe('sell, merge, redeem, add_liquidity, remove_liquidity', () => {
   it('sell', () => {
     const [create, ix] = buildSellIx({ market, marketPk, user, side: 'above', sharesIn: 5n, minUsdcOut: 4n });
     expect(create!.keys[1]!.pubkey.equals(ata(usdcMint, user))).toBe(true);
@@ -128,6 +129,20 @@ describe('sell, merge, redeem, remove_liquidity', () => {
       [user, marketPk, market.vault, market.belowMint, ata(market.belowMint, user), ata(usdcMint, user), TOKEN_PROGRAM_ID].map((k) => k.toBase58()),
     );
     expect(Buffer.from(ix.data).toString('hex')).toBe(Buffer.concat([disc('redeem'), Buffer.from([1]), u64(9n)]).toString('hex'));
+  });
+  it('add_liquidity', () => {
+    const ixs = buildAddLiquidityIx({ market, marketPk, user, usdcIn: 400n, minLpOut: 7n });
+    expect(ixs).toHaveLength(4);
+    // idempotent creation of the ABOVE, BELOW and LP accounts the program mints into
+    expect(ixs.slice(0, 3).map((c) => c.keys[1]!.pubkey.toBase58())).toEqual(
+      [ata(market.aboveMint, user), ata(market.belowMint, user), ata(market.lpMint, user)].map((k) => k.toBase58()),
+    );
+    const ix = ixs[3]!;
+    expect(keyList(ix)).toEqual(
+      [user, pda.config(), marketPk, market.vault, market.aboveMint, market.belowMint, market.lpMint, ata(usdcMint, user),
+        ata(market.aboveMint, user), ata(market.belowMint, user), ata(market.lpMint, user), TOKEN_PROGRAM_ID].map((k) => k.toBase58()),
+    );
+    expect(Buffer.from(ix.data).toString('hex')).toBe(Buffer.concat([disc('add_liquidity'), u64(400n), u64(7n)]).toString('hex'));
   });
   it('remove_liquidity', () => {
     const ix = buildRemoveLiquidityIx({ market, marketPk, user, lpAmount: 123n })[1]!;

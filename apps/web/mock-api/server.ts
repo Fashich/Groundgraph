@@ -206,12 +206,12 @@ function buildTx(wallet: string, memo: Record<string, unknown>, summary: string,
   return { transaction: Buffer.from(tx.serialize()).toString('base64'), blockhash, lastValidBlockHeight: lastValid, summary, receipt };
 }
 
-function guardTx(session: Session | null, kind: 'buy' | 'sell' | 'merge' | 'redeem' | 'create'): Session {
+function guardTx(session: Session | null, kind: 'buy' | 'sell' | 'merge' | 'redeem' | 'create' | 'add_liquidity' | 'remove_liquidity'): Session {
   if (!session) throw new ApiFail(401, 'unauthorized', 'Sign in with your wallet first');
   if (session.mode !== 'sign') throw new ApiFail(403, 'view_only', 'This is a view-only session. Connect a signing wallet to trade.');
   if (session.tosVersion !== state.cfg.tosVersion) throw new ApiFail(403, 'tos_required', 'Accept the current Terms to continue');
   // Only opening exposure is geofenced. Sells, merges and redeems must always work so nobody is trapped in a position.
-  if (state.cfg.geoBlockTx && (kind === 'buy' || kind === 'create')) throw new ApiFail(403, 'geo_blocked', 'Buying and creating are not available in your region');
+  if (state.cfg.geoBlockTx && (kind === 'buy' || kind === 'create' || kind === 'add_liquidity')) throw new ApiFail(403, 'geo_blocked', 'Buying and creating are not available in your region');
   const f = state.cfg.failNext;
   if (f) {
     state.cfg.failNext = null;
@@ -236,6 +236,7 @@ function meEvent(op: string, m: Record<string, unknown>, p: Pending): Record<str
   }
   if (op === 'merge') return { kind: 'merged', ...base, amount: String(m.amount) };
   if (op === 'redeem') return { kind: 'redeemed', ...base, side: m.side, shares: String(m.amount), usdc: String(m.amount) };
+  if (op === 'add_liquidity' || op === 'remove_liquidity') return { kind: 'liquidity', ...base, isAdd: op === 'add_liquidity', lpAmount: String(m.lp ?? '0'), usdc: String(m.amount) };
   return { kind: 'created', ...base };
 }
 
@@ -258,6 +259,16 @@ function applyConfirmed(p: Pending) {
       state.applyMerge(p.wallet, state.market(String(m.marketId)), BigInt(String(m.amount)));
     } else if (op === 'redeem') {
       state.applyRedeem(p.wallet, state.market(String(m.marketId)), m.side as Side, BigInt(String(m.amount)));
+    } else if (op === 'add_liquidity') {
+      const mk = state.market(String(m.marketId));
+      const q = state.lpQuote(mk, BigInt(String(m.amount)), 0, null);
+      if (BigInt(q.lpOut) < BigInt(String(m.minLpOut ?? '0'))) throw new Error('slippage');
+      m.lp = q.lpOut;
+      state.applyAddLiquidity(p.wallet, mk, BigInt(String(m.amount)));
+      pushMarketUpdate(mk);
+    } else if (op === 'remove_liquidity') {
+      m.lp = String(m.amount);
+      m.amount = state.applyRemoveLiquidity(p.wallet, state.market(String(m.marketId)), BigInt(String(m.amount))).toString();
     } else if (op === 'create') {
       const mk = state.applyCreate(p.wallet, m.params as Parameters<MockState['applyCreate']>[1]);
       m.marketId = mk.id;
@@ -494,6 +505,15 @@ route('GET', '/markets/:id/quote', (c) => {
   return state.quote(m, side, dir, amount, slip, c.session?.mode === 'sign' ? c.session.wallet : null);
 });
 
+route('GET', '/markets/:id/lp-quote', (c) => {
+  const m = state.market(c.params[0]!);
+  if (m.status !== 'open' || Date.now() > m.tradingEndsTs) throw new ApiFail(409, 'market_closed', 'Trading has closed for this market');
+  const amount = u64(c.url.searchParams.get('amount'));
+  if (amount < USDC) throw new ApiFail(422, 'below_min_trade', 'The minimum deposit is 1 USDC');
+  const slip = Math.min(1000, Math.max(1, Number(c.url.searchParams.get('slippageBps')) || 100));
+  return state.lpQuote(m, amount, slip, c.session?.wallet ?? null);
+});
+
 route('GET', '/fair-value', (c) => {
   const q = c.url.searchParams;
   const target = Number(q.get('target'));
@@ -558,6 +578,28 @@ route('POST', '/tx/redeem', (c) => {
   return buildTx(s.wallet, { op: 'redeem', marketId: m.id, side, amount: amount.toString() }, `Redeem ${Number(amount) / 1e6} USDC`, c.body.priorityFeeMicroLamports as number | undefined);
 });
 
+route('POST', '/tx/add-liquidity', (c) => {
+  const s = guardTx(c.session, 'add_liquidity');
+  const m = state.market(String(c.body.marketId));
+  const amount = u64(c.body.amount);
+  if (m.status !== 'open' || Date.now() > m.tradingEndsTs) throw new ApiFail(409, 'market_closed', 'Trading has closed for this market');
+  if (amount < USDC) throw new ApiFail(422, 'below_min_trade', 'The minimum deposit is 1 USDC');
+  checkBuyLimits(s.wallet, amount);
+  if (state.balance(s.wallet) < amount) throw new ApiFail(400, 'bad_request', 'Not enough USDC in this wallet. Get test USDC from the faucet.');
+  const q = state.lpQuote(m, amount, (c.body.slippageBps as number | undefined) ?? 100, s.wallet);
+  return buildTx(s.wallet, { op: 'add_liquidity', marketId: m.id, amount: amount.toString(), minLpOut: q.minLpOut }, `Add ${Number(amount) / 1e6} USDC of liquidity`, c.body.priorityFeeMicroLamports as number | undefined);
+});
+
+route('POST', '/tx/remove-liquidity', (c) => {
+  const s = guardTx(c.session, 'remove_liquidity');
+  const m = state.market(String(c.body.marketId));
+  if (m.status !== 'settled' && m.status !== 'voided') throw new ApiFail(409, 'market_closed', 'Liquidity can be withdrawn once the market settles or is voided.');
+  const amount = u64(c.body.amount);
+  const have = state.lp.get(s.wallet)?.get(m.id)?.lp ?? 0n;
+  if (amount > have) throw new ApiFail(400, 'bad_request', 'You hold fewer LP tokens than that');
+  return buildTx(s.wallet, { op: 'remove_liquidity', marketId: m.id, amount: amount.toString() }, `Withdraw ${Number(amount) / 1e6} LP tokens`, c.body.priorityFeeMicroLamports as number | undefined);
+});
+
 route('POST', '/tx/create', (c) => {
   const s = guardTx(c.session, 'create');
   const b = c.body as unknown as BuildCreateReq;
@@ -610,6 +652,7 @@ route('GET', '/me/positions', (c) => {
   if (tab !== 'open' && tab !== 'redeem' && tab !== 'resolved') throw new ApiFail(400, 'bad_request', 'tab must be open|redeem|resolved');
   return state.positionRows(s.wallet, tab);
 });
+route('GET', '/me/lp', (c) => state.lpRows(needSession(c).wallet));
 route('GET', '/me/activity', (c) => paged(state.activity.get(needSession(c).wallet) ?? [], c, 30));
 route('PUT', '/me/settings', (c) => {
   const s = needSign(c);

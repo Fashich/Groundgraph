@@ -4,14 +4,16 @@ import {
   feeBpsNow,
   MIN_TRADE_USDC,
   priceAbove,
+  quoteAddLiquidity,
   quoteBuy,
   quoteSell,
+  type AddLiquidityQuote,
   type ChainConfig,
   type ChainMarket,
   type FeeState,
   type Pool,
 } from '@groundgraph/svc-core';
-import type { Quote, Side, TradeDir } from '@groundgraph/sdk/api-types';
+import type { LpQuote, Quote, Side, TradeDir } from '@groundgraph/sdk/api-types';
 import type { AppContext } from '../context';
 import { ApiHttpError } from '../errors';
 import { feeStateOf, getMarketRow, MAX_FEE_BPS } from './markets';
@@ -175,4 +177,54 @@ export function computeQuote(state: MarketState, side: Side, dir: TradeDir, amou
     }
     throw err;
   }
+}
+
+export interface LpQuoteCalc {
+  quote: LpQuote;
+  calc: AddLiquidityQuote;
+  minLpOut: bigint;
+}
+
+/**
+ * A deposit of `usdcIn` into the open pool of `chain`, whose LP mint has `lpSupply` tokens. Program math only; throws
+ * ApiHttpError for what the program would reject. `heldLp` (LP tokens the wallet already holds) only feeds poolShareAfter.
+ */
+/** Deposits stay off until the deployed program has add_liquidity: a transaction for it would fail on chain. */
+export function assertDepositsEnabled(enabled: boolean): void {
+  if (!enabled) throw new ApiHttpError('market_closed', 'Adding liquidity opens with the next program upgrade. Withdrawals already work.', { feature: 'add_liquidity' });
+}
+
+export function computeLpQuote(chain: ChainMarket, lpSupply: bigint, usdcIn: bigint, slippageBps: number, heldLp = 0n): LpQuoteCalc {
+  if (usdcIn < MIN_TRADE_USDC) throw new ApiHttpError('below_min_trade', 'The minimum deposit is 1 USDC');
+  let q: AddLiquidityQuote;
+  try {
+    q = quoteAddLiquidity({ reserveAbove: chain.reserveAbove, reserveBelow: chain.reserveBelow }, chain.feePool, lpSupply, usdcIn);
+  } catch (err) {
+    const code = (err as { code?: string }).code;
+    if (code === 'ZeroAmount') throw new ApiHttpError('below_min_trade', 'This deposit is too small to mint an LP token.');
+    if (code === 'ReserveEmpty' || code === 'ReserveTooLarge' || code === 'Overflow') {
+      throw new ApiHttpError('insufficient_liquidity', 'The pool cannot take a deposit of this size.', { program: code });
+    }
+    throw err;
+  }
+  const minLpOut = applySlippage(q.lpOut, slippageBps);
+  const after = lpSupply + q.lpOut;
+  return {
+    calc: q,
+    minLpOut,
+    quote: {
+      marketId: chain.id,
+      usdcIn: usdcIn.toString(),
+      intoSets: q.intoSets.toString(),
+      feeIn: q.feeIn.toString(),
+      lpOut: q.lpOut.toString(),
+      minLpOut: minLpOut.toString(),
+      slippageBps,
+      sharesAbove: q.sharesAbove.toString(),
+      sharesBelow: q.sharesBelow.toString(),
+      priceAbove: priceAbove(q.poolAfter),
+      poolShareAfter: Number(((heldLp + q.lpOut) * 1_000_000n) / after) / 1_000_000,
+      warnings: [],
+    },
+  };
 }

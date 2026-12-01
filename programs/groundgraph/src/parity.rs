@@ -147,6 +147,48 @@ fn sell_vectors(rng: &mut Rng, n: usize) -> Vec<Value> {
     v
 }
 
+fn add_liquidity_vectors(rng: &mut Rng, n: usize) -> Vec<Value> {
+    let mut v = Vec::new();
+    // fixed edge cases first: LP output past u64 (supply far above the reserves); a reserve landing exactly on
+    // MAX_RESERVE (refused) and one unit below it (accepted). Then random ones.
+    let h = math::MAX_RESERVE / 2;
+    let fixed = [(1_000u64, 1_000u64, 0u64, 1u64 << 63, 1u64 << 40), (h, h, 0, 1_000, h), (h, h, 0, 1_000, h - 1)];
+    for i in 0..n + fixed.len() {
+        let (ra, rb) = if i < fixed.len() { (fixed[i].0, fixed[i].1) } else { pool(rng) };
+        let fee_pool = match i % 4 {
+            0 => 0,
+            1 => rng.range(1, 1_000_000),
+            _ => rng.log_range(1, 1u64 << 50),
+        };
+        let lp_supply = match i % 7 {
+            0 => 0,
+            1 => 1,
+            2 => rng.log_range(1, 1u64 << 63),
+            // a real pool: LP supply of the same order as its reserves
+            _ => (ra.max(rb) / rng.range(1, 4)).max(1),
+        };
+        let usdc_in = match i % 5 {
+            0 => math::MIN_TRADE_USDC,
+            1 => rng.range(0, 999),
+            2 => rng.log_range(1, 1u64 << 63),
+            _ => rng.log_range(1_000_000, 500_000_000_000),
+        };
+        let (fee_pool, lp_supply, usdc_in) = if i < fixed.len() { (fixed[i].2, fixed[i].3, fixed[i].4) } else { (fee_pool, lp_supply, usdc_in) };
+        let mut case = json!({ "ra": s(ra), "rb": s(rb), "feePool": s(fee_pool), "lpSupply": s(lp_supply), "usdcIn": s(usdc_in) });
+        match math::quote_add_liquidity(ra, rb, fee_pool, lp_supply, usdc_in) {
+            Ok(q) => {
+                case["out"] = json!({
+                    "intoSets": s(q.into_sets), "feeIn": s(q.fee_in), "ra": s(q.ra_after), "rb": s(q.rb_after),
+                    "sharesAbove": s(q.shares_above), "sharesBelow": s(q.shares_below), "lpOut": s(q.lp_out),
+                });
+            }
+            Err(e) => case["error"] = json!(err_str(e)),
+        }
+        v.push(case);
+    }
+    v
+}
+
 fn seed_vectors(rng: &mut Rng, n: usize) -> Vec<Value> {
     let mut v = Vec::new();
     let fixed: [(u64, u16); 12] = [
@@ -427,6 +469,20 @@ fn account_samples() -> Value {
     let redeemed = Redeemed { market: pk(20), wallet: pk(21), side: crate::state::Side::Above, shares: 5, usdc: 5 };
     let merged = Merged { market: pk(20), wallet: pk(21), amount: 9 };
     let liq = LiquidityChanged { market: pk(20), wallet: pk(21), lp_amount: 11, usdc: 12, is_add: false };
+    let added = LiquidityAdded {
+        market: pk(20),
+        wallet: pk(21),
+        usdc_in: 400_000_000,
+        into_sets: 396_000_000,
+        fee_in: 4_000_000,
+        lp_out: 250_000_000,
+        shares_above: 0,
+        shares_below: 120_000_000,
+        reserve_above: 900_000_000,
+        reserve_below: 600_000_000,
+        price_after_bps: 4_000,
+        ts: 1_800_000_456,
+    };
 
     let market_json = |m: &Market| {
         json!({
@@ -449,7 +505,7 @@ fn account_samples() -> Value {
             "Market": hex(Market::DISCRIMINATOR), "Config": hex(Config::DISCRIMINATOR), "FeedAllowlist": hex(FeedAllowlist::DISCRIMINATOR),
             "Trade": hex(Trade::DISCRIMINATOR), "MarketCreated": hex(MarketCreated::DISCRIMINATOR), "Settled": hex(Settled::DISCRIMINATOR),
             "Voided": hex(Voided::DISCRIMINATOR), "Redeemed": hex(Redeemed::DISCRIMINATOR), "Merged": hex(Merged::DISCRIMINATOR),
-            "LiquidityChanged": hex(LiquidityChanged::DISCRIMINATOR), "ConfigUpdated": hex(ConfigUpdated::DISCRIMINATOR),
+            "LiquidityChanged": hex(LiquidityChanged::DISCRIMINATOR), "LiquidityAdded": hex(LiquidityAdded::DISCRIMINATOR), "ConfigUpdated": hex(ConfigUpdated::DISCRIMINATOR),
             "FeedUpdated": hex(FeedUpdated::DISCRIMINATOR),
         },
         "marketSettled": { "hex": account_bytes(&market), "decoded": market_json(&market), "size": 8 + Market::INIT_SPACE },
@@ -480,6 +536,10 @@ fn account_samples() -> Value {
             "Redeemed": { "hex": ev(&|| redeemed.data()), "decoded": { "market": pk(20).to_string(), "wallet": pk(21).to_string(), "side": "above", "shares": "5", "usdc": "5" } },
             "Merged": { "hex": ev(&|| merged.data()), "decoded": { "market": pk(20).to_string(), "wallet": pk(21).to_string(), "amount": "9" } },
             "LiquidityChanged": { "hex": ev(&|| liq.data()), "decoded": { "market": pk(20).to_string(), "wallet": pk(21).to_string(), "lpAmount": "11", "usdc": "12", "isAdd": false } },
+            "LiquidityAdded": { "hex": ev(&|| added.data()), "decoded": {
+                "market": pk(20).to_string(), "wallet": pk(21).to_string(), "usdcIn": "400000000", "intoSets": "396000000", "feeIn": "4000000",
+                "lpOut": "250000000", "sharesAbove": "0", "sharesBelow": "120000000", "reserveAbove": "900000000", "reserveBelow": "600000000",
+                "priceAfterBps": 4000, "ts": 1800000456 } },
         },
     })
 }
@@ -493,6 +553,12 @@ fn generate_vectors_for_sdk() {
     let fees = fee_vectors(&mut rng, 400);
     let emas = ema_vectors(&mut rng, 400);
     let misc = misc_vectors(&mut rng);
+    // own generator, so adding these left every earlier vector unchanged
+    let adds = add_liquidity_vectors(&mut Rng(0xA0D1_1C0F_FEE5_0001), 600);
+    for e in ["ZeroAmount", "ReserveEmpty", "ReserveTooLarge", "Overflow"] {
+        assert!(adds.iter().any(|c| c.get("error").and_then(|x| x.as_str()) == Some(e)), "no {e} add_liquidity vector");
+    }
+    assert!(adds.iter().filter(|c| c.get("out").is_some()).count() > 300);
     let total = buys.len() + sells.len() + seeds.len() + fees.len() + emas.len();
     assert!(total >= 2_000, "need at least 2000 core cases, have {total}");
 
@@ -511,7 +577,7 @@ fn generate_vectors_for_sdk() {
         },
         "quoteBuy": buys, "quoteSell": sells, "seedReserves": seeds, "feeBpsNow": fees, "updateEma": emas,
         "priceBps": misc["priceBps"], "feeCeil": misc["feeCeil"], "lpPayout": misc["lpPayout"], "voidLpClaim": misc["voidLpClaim"],
-        "comparePrice": misc["comparePrice"], "isqrt": misc["isqrt"],
+        "comparePrice": misc["comparePrice"], "isqrt": misc["isqrt"], "quoteAddLiquidity": adds,
     });
     let dir = out_dir();
     std::fs::create_dir_all(&dir).unwrap();

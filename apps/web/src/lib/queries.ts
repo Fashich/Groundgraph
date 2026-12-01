@@ -1,7 +1,7 @@
 'use client';
 
 import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { Quote, Side, TradeDir } from '@groundgraph/sdk/api-types';
+import type { LpQuote, Quote, Side, TradeDir } from '@groundgraph/sdk/api-types';
 import { api, isApiError } from './api';
 
 export const qk = {
@@ -17,6 +17,7 @@ export const qk = {
   wallet: (a: string) => ['wallet', a] as const,
   track: ['trackRecord'] as const,
   positions: (t: string) => ['positions', t] as const,
+  lp: ['lp'] as const,
   activity: ['activity'] as const,
   disputes: ['myDisputes'] as const,
   balance: (w: string) => ['balance', w] as const,
@@ -125,6 +126,22 @@ export function usePositions(tab: 'open' | 'redeem' | 'resolved', enabled = true
   return useQuery({ queryKey: qk.positions(tab), queryFn: () => api.positions(tab), enabled, staleTime: 10_000 });
 }
 
+export function useLpPositions(enabled = true) {
+  return useQuery({ queryKey: qk.lp, queryFn: () => api.myLp(), enabled, staleTime: 10_000 });
+}
+
+export function useLpQuote(p: { marketId: string; amount: string | null; slippageBps: number }, enabled: boolean) {
+  return useQuery<LpQuote>({
+    queryKey: ['lpQuote', p.marketId, p.amount, p.slippageBps],
+    queryFn: ({ signal }) => api.lpQuote(p.marketId, { amount: p.amount as string, slippageBps: p.slippageBps }, signal),
+    enabled: enabled && !!p.amount && p.amount !== '0',
+    staleTime: 4_000,
+    placeholderData: keepPreviousData,
+    retry: false,
+    refetchInterval: 8_000,
+  });
+}
+
 export function useActivity(enabled = true) {
   return useInfiniteQuery({ queryKey: qk.activity, enabled, initialPageParam: null as string | null, queryFn: ({ pageParam }) => api.activity(pageParam), getNextPageParam: (l) => l.nextCursor, staleTime: 15_000 });
 }
@@ -165,6 +182,7 @@ export function useRefreshAccount() {
   const qc = useQueryClient();
   return (marketId?: string) => {
     void qc.invalidateQueries({ queryKey: ['positions'] });
+    void qc.invalidateQueries({ queryKey: qk.lp });
     void qc.invalidateQueries({ queryKey: qk.activity });
     void qc.invalidateQueries({ queryKey: qk.me });
     void qc.invalidateQueries({ queryKey: ['balance'] });
