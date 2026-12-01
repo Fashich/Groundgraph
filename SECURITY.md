@@ -19,7 +19,7 @@ Out of scope: third-party services (Pyth, Helius, RPC providers, wallets) and de
 ## Dependency audit
 
 `pnpm audit --audit-level high` runs in CI, so a new high severity advisory in the npm dependencies fails the build.
-Patched versions inside the range the parent package allows are pinned in `pnpm.overrides` (`fast-uri`, `fflate`).
+Patched versions inside the range the parent package allows are pinned in `pnpm.overrides` (`fast-uri`, `fflate`, `cross-spawn`).
 The advisories below have no fix inside that range, and the vulnerable code is not reachable here; they are listed in
 `pnpm.auditConfig.ignoreGhsas` in `package.json`. Review this list whenever a dependency is upgraded.
 
