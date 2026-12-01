@@ -57,15 +57,29 @@ official image pinned by digest for Agave 4.3.0, which `[workspace.metadata.cli]
 `verifiable-build` workflow runs it on every change to the program and writes both hashes to its run summary: the build of
 that commit and the program on devnet.
 
-Status on 30 Nov 2026: the devnet program (`5W8BS9j9ZFH7Uscjq2Sh7tU5SVmvf7Ay3fJMDjTnRPCC`, deployed 12 Oct 2026 at slot
-510333684) has the sha256 recorded in `programs/groundgraph/deployments/devnet.json` (`afd8f685...` over the
-266216 byte binary, checked against the on-chain ProgramData); `solana-verify get-program-hash`, which hashes the
-binary without its trailing zero bytes, reports `908713e085662ade1f50cd02f33ffd1e30e618caed7cae713c5669f825978090`
-for it. It was built with a plain `cargo build-sbf`, not in the
-pinned image, so it cannot be reproduced from the repository yet. The next upgrade closes that gap:
+Status on 1 Dec 2026: the devnet program (`5W8BS9j9ZFH7Uscjq2Sh7tU5SVmvf7Ay3fJMDjTnRPCC`) was upgraded at slot
+528264750 to the verifiable build of commit `60aa2c3` (the merge of `add_liquidity`): 296 656 bytes, sha256
+`38c846e2...` recorded in `programs/groundgraph/deployments/devnet.json` and checked against the on-chain ProgramData
+after the upgrade. `solana-verify get-program-hash`, which hashes the binary without its trailing zero bytes, reports
+`72c47e1ed0161f197ea9c51b2e8b1c561a2f62f52048a600f9e44f3ed4c98d03` for it, the hash the `verifiable-build` workflow
+computed for that commit in the pinned image (run 46589989305), so the devnet program is reproducible from the repository.
+The binary deployed is that run's `groundgraph-verifiable-so` artifact, not a local rebuild:
 
 ```
-VERIFIABLE=1 scripts/deploy-devnet.sh          # builds with solana-verify from a clean, committed tree, then upgrades
+# download the artifact of the verifiable-build run for the commit to deploy into target/deploy/groundgraph.so
+SKIP_BUILD=1 MAX_LEN=320000 BUILD_LABEL="solana-verify build @ <commit> (workflow run <id>)" scripts/deploy-devnet.sh
+```
+
+That needs only the Solana CLI (on Windows, inside WSL: `bash -c "$(sed 's/\r$//' scripts/deploy-devnet.sh)"
+scripts/deploy-devnet.sh` strips the line endings a Windows checkout adds). The public devnet RPC can drop the buffer
+writes (`Data writes to account failed: Max retries exceeded`); re-running resumes from the kept buffer, and
+`RPC_URL=https://devnet.helius-rpc.com/?api-key=...` (free plan) finished the upload on the first try. With Docker and
+solana-verify installed, `VERIFIABLE=1` builds the same bytes locally instead. The previous deployment (12 Oct 2026,
+266 216 bytes, `afd8f685...`) was a plain `cargo build-sbf` and could not be reproduced.
+
+Optional, to have explorers show the program as verified:
+
+```
 solana-verify verify-from-repo -u devnet --program-id 5W8BS9j9ZFH7Uscjq2Sh7tU5SVmvf7Ay3fJMDjTnRPCC \
   --library-name groundgraph --commit-hash <deployed commit> https://github.com/Fashich/Groundgraph
                                                # rebuilds from GitHub, compares, and (signed by the upgrade authority,
@@ -74,21 +88,13 @@ solana-verify remote submit-job --program-id 5W8BS9j9ZFH7Uscjq2Sh7tU5SVmvf7Ay3fJ
                                                # OtterSec rebuilds it too; explorers then show the program as verified
 ```
 
-`devnet.json` records how each deployment was built (`build`: `cargo build-sbf` or `solana-verify build @ <commit>`).
+`devnet.json` records how each deployment was built (`build`: `cargo build-sbf`, `solana-verify build @ <commit>`, or
+`BUILD_LABEL` for a binary built elsewhere).
 
-With `add_liquidity` the binary is 296 656 bytes (the local `cargo build-sbf` of Agave 4.3.0, which reproduced the
-verifiable build `6701f5d5...` byte for byte before this change; the `verifiable-build` workflow reports the exact figure),
-more than the 280 000 bytes reserved for ProgramData at the first deploy (`MAX_LEN` in `scripts/deploy-devnet.sh`, which
-stops on a bigger binary). Before that upgrade, grow the account by at least 16 656 bytes; 40 000 leaves room for the next
-changes (rent for the extra bytes, about 0.28 SOL) and raise `MAX_LEN` to match:
-
-```
-solana program extend 5W8BS9j9ZFH7Uscjq2Sh7tU5SVmvf7Ay3fJMDjTnRPCC 40000 -u devnet -k .keys/deployer.json
-MAX_LEN=320000 VERIFIABLE=1 scripts/deploy-devnet.sh
-```
-
-Deposits stay switched off in the app until then: after the upgrade set `ADD_LIQUIDITY=true` in `.env` and rebuild the api and
-web images (`docker compose up -d --build api web`).
+ProgramData was grown from 280 000 to 320 000 bytes before that upgrade (`solana program extend ... 40000`), so binaries up
+to 320 000 bytes deploy with `MAX_LEN=320000`; a bigger one needs another extend first. Deposits into open pools are switched
+on in the app with `ADD_LIQUIDITY=true` in `.env` (then `docker compose up -d --build api web`); a deployment of a program
+older than `add_liquidity` must leave it off.
 
 ## TypeScript
 

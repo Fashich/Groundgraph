@@ -16,8 +16,8 @@ Built solo for the Colosseum **Crypto World's Fair** hackathon. Everything here 
 | App | [desktop-tm1cqb6.tail2983a5.ts.net](https://desktop-tm1cqb6.tail2983a5.ts.net), self-hosted, online while the host machine is on. Expired markets are voided by a scheduled GitHub Actions job even when it is off. |
 | Program ID | [`5W8BS9j9ZFH7Uscjq2Sh7tU5SVmvf7Ay3fJMDjTnRPCC`](https://explorer.solana.com/address/5W8BS9j9ZFH7Uscjq2Sh7tU5SVmvf7Ay3fJMDjTnRPCC?cluster=devnet) |
 | Test USDC mint (6 decimals) | `6dW4uZXnwUXyzU1ah3NJqAEu7dEM7A3nSkPP9jH2DPy1` |
-| Deploy transaction | `4avUg3tsDsfJTw2negkHggi2BA9ejd2YU5Yp7KHJAtv3vVJQT98yty3NYUFgckm6j8Lhj3dCcasYrXW5hiNukVfe` |
-| Binary | 266,216 bytes, sha256 `afd8f685...`, verified against the on-chain bytes after deploy |
+| Deploy transaction | `4avUg3tsDsfJTw2negkHggi2BA9ejd2YU5Yp7KHJAtv3vVJQT98yty3NYUFgckm6j8Lhj3dCcasYrXW5hiNukVfe` (12 Oct 2026); upgraded 1 Dec 2026 at slot 528264750 (transaction in `programs/groundgraph/deployments/devnet.json`) |
+| Binary | 296,656 bytes, sha256 `38c846e2...`, the verifiable build of commit `60aa2c3` (reproducible from the repository, docs/VERSIONS.md), verified against the on-chain bytes after the upgrade |
 | Oracle feeds allowed | SOL, BTC, ETH, JUP, WIF, BONK (USD, Pyth) |
 
 Seeded markets (all Close markets, created by the bootstrap script; addresses are deterministic from the maker key and nonce):

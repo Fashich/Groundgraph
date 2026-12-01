@@ -10,6 +10,9 @@
 #   MAX_LEN        reserved ProgramData size in bytes (default 280000; the CLI default of 2x the binary costs about 2.7 SOL).
 #                  The program can later be upgraded to any binary up to MAX_LEN bytes; a bigger one needs `solana program extend`.
 #   SKIP_BUILD=1   do not (re)build target/deploy/groundgraph.so
+#   BUILD_LABEL    how that binary was built, written to the record's `build` field (default: how this run built it).
+#                  Deploying the `groundgraph-verifiable-so` artifact of the verifiable-build workflow with SKIP_BUILD=1
+#                  needs neither Rust nor solana-verify: BUILD_LABEL="solana-verify build @ <commit> (workflow run <id>)"
 #   VERIFIABLE=1   always build with `solana-verify build` in the pinned Agave image (needs Docker and solana-verify), so
 #                  the deployed bytes can be reproduced from the repository; afterwards run the verify-from-repo steps in
 #                  docs/VERSIONS.md
@@ -51,6 +54,7 @@ elif [ "${SKIP_BUILD:-0}" != "1" ] && { [ ! -f "$SO" ] || [ -n "$newest_src" ]; 
   CARGO_BUILD_JOBS=2 cargo build-sbf --manifest-path programs/groundgraph/Cargo.toml --sbf-out-dir target/deploy >/dev/null
 fi
 [ -f "$SO" ] || { echo "missing $SO (run cargo build-sbf)" >&2; exit 1; }
+[ -n "${BUILD_LABEL:-}" ] && BUILD_KIND="$BUILD_LABEL"
 # build-sbf drops a fresh random keypair next to the binary; it is not the program key and must not be used.
 rm -f "$ROOT/target/deploy/groundgraph-keypair.json"
 SIZE="$(stat -c %s "$SO")"
