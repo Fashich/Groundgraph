@@ -400,7 +400,7 @@ export function TradePanel({
                 onClick={onCta}
                 disabled={cta.disabled}
                 aria-disabled={cta.disabled}
-                className={cn('gg-btn h-[54px] rounded-[14px] text-base', cta.disabled ? 'gg-btn-quiet' : cta.action === 'trade' ? 'gg-btn-primary shadow-[0_0_36px_rgba(91,44,143,0.6)]' : 'gg-btn-primary')}
+                className={cn('gg-btn h-[54px] whitespace-normal rounded-[14px] px-4 text-center text-base leading-tight', cta.disabled ? 'gg-btn-quiet' : cta.action === 'trade' ? 'gg-btn-primary shadow-[0_0_36px_rgba(91,44,143,0.6)]' : 'gg-btn-primary')}
               >
                 {cta.label}
               </button>

@@ -187,7 +187,7 @@ function Deposit({ m, runner }: { m: MarketDetail; runner: Runner }) {
           }
         />
       ) : (
-        <button type="button" data-testid="lp-cta" onClick={onCta} disabled={cta.disabled} aria-disabled={cta.disabled} className={cn('gg-btn h-12 rounded-[12px] text-sm', cta.disabled ? 'gg-btn-quiet' : 'gg-btn-primary')}>
+        <button type="button" data-testid="lp-cta" onClick={onCta} disabled={cta.disabled} aria-disabled={cta.disabled} className={cn('gg-btn h-12 whitespace-normal rounded-[12px] px-4 text-center text-sm leading-tight', cta.disabled ? 'gg-btn-quiet' : 'gg-btn-primary')}>
           {cta.label}
         </button>
       )}
