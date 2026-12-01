@@ -77,6 +77,22 @@ writes (`Data writes to account failed: Max retries exceeded`); re-running resum
 solana-verify installed, `VERIFIABLE=1` builds the same bytes locally instead. The previous deployment (12 Oct 2026,
 266 216 bytes, `afd8f685...`) was a plain `cargo build-sbf` and could not be reproduced.
 
+Since the move to the Squads multisig (ADR-018) the deployer cannot upgrade alone; an upgrade is a proposal approved by two
+of the three members:
+
+```
+pnpm --filter @groundgraph/scripts squads:rehearse              # optional: the whole flow in LiteSVM first
+solana program write-buffer target/deploy/groundgraph.so -u devnet -k .keys/deployer.json
+solana program set-buffer-authority <buffer> --new-buffer-authority <vault from devnet-squads.json> -u devnet -k .keys/deployer.json
+pnpm --filter @groundgraph/scripts squads -- propose-upgrade --buffer <buffer>        # approval 1: the deployer
+pnpm --filter @groundgraph/scripts squads -- approve --index <n> --keypair .keys/squads-backup.json   # approval 2
+pnpm --filter @groundgraph/scripts squads -- execute --index <n>
+```
+
+The deployer pays every fee, so the backup key needs no SOL. `execute` appends the upgrade to `devnet-squads.json`;
+`devnet.json` (slot, programSizeBytes, binarySha256, build) is then updated by hand, since `deploy-devnet.sh` only records
+deployments it signs itself and stops with exit code 3 (printing these steps) once the vault holds the authority.
+
 Optional, to have explorers show the program as verified:
 
 ```
