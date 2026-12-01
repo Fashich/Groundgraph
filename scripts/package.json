@@ -12,15 +12,20 @@
     "smoke:devnet": "tsx smoke-devnet.ts",
     "typecheck": "tsc --noEmit",
     "void-due": "tsx void-due.ts",
-    "market-factory": "tsx market-factory.ts"
+    "market-factory": "tsx market-factory.ts",
+    "squads": "tsx squads-devnet.ts",
+    "squads:rehearse": "tsx squads-rehearsal.ts",
+    "topup:devnet": "tsx topup-devnet.ts"
   },
   "dependencies": {
     "@groundgraph/sdk": "workspace:*",
     "@solana/spl-token": "0.4.15",
-    "@solana/web3.js": "1.99.0"
+    "@solana/web3.js": "1.99.0",
+    "@sqds/multisig": "2.1.4"
   },
   "devDependencies": {
     "@types/node": "^26.6.5",
+    "litesvm": "^1.6.0",
     "tsx": "^4.20.0",
     "typescript": "^5.8.0"
   }

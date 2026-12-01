@@ -74,7 +74,9 @@ constraint and error code. Set `CARGO_BUILD_JOBS=2` on small machines.
 
 ```
 scripts/deploy-devnet.sh --check      # prints the deployer balance and the SOL required, exits 2 if short
-scripts/deploy-devnet.sh              # deploys or upgrades, verifies the bytes by SHA-256, writes deployments/devnet.json
+scripts/deploy-devnet.sh              # first deploy, and upgrades while the deployer holds the authority; verifies the bytes by SHA-256, writes deployments/devnet.json
+pnpm --filter @groundgraph/scripts squads:rehearse   # the multisig flow against the real Squads program in LiteSVM
+pnpm --filter @groundgraph/scripts squads -- status  # upgrades through the 2-of-3 Squads multisig (docs/VERSIONS.md)
 pnpm --filter @groundgraph/scripts bootstrap:devnet   # test USDC mint, config, feed allowlist, six seeded markets
 pnpm --filter @groundgraph/scripts smoke:devnet       # buy/sell/merge on a seeded market, asserts SDK quote == on-chain fill
 ```
@@ -88,4 +90,4 @@ distributes what the other keys need. Rent for the 280,000 byte ProgramData allo
 See docs/THREAT_MODEL.md. In short: all authorities are PDAs, all math is checked and rounds in favor of the pool, `vault >= complete_sets + fee_pool`
 is re-checked on every trade, pause can never block exits, config initialization is restricted to the upgrade authority, and the oracle
 check requires full verification, the right feed, a short publish window and a confidence bound. The program is unaudited; the upgrade authority is a
-single devnet key and must move to a multisig before any mainnet use.
+Squads v4 multisig (2 of 3) whose members are all held by one person on devnet; mainnet needs independent members.

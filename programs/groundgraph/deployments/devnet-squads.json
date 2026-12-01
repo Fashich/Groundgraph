@@ -1,0 +1,28 @@
+{
+  "cluster": "devnet",
+  "squadsProgram": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+  "multisig": "BsRJxnwKFQHTBeLt1QBa4fBVU7xHoeedUFjvMpcfsDJ2",
+  "vault": "7TyyXMjjmspFHqMCpSnfoJPonTmiPYVJqe6SovNmWKPw",
+  "vaultIndex": 0,
+  "threshold": 2,
+  "members": [
+    {
+      "role": "deployer",
+      "address": "nkefPKPYNkR9unadBftY54Ta4PhSC5ofQu2vNx1nkMw"
+    },
+    {
+      "role": "browser wallet",
+      "address": "6Nu3fUTBuN88Sqrn1dfoeb4jAxioqNUCbaciJSZhwfji"
+    },
+    {
+      "role": "offline backup",
+      "address": "7kFYs411JPbvbjdmXWpvX4gk12dDdMTjPJuwebvMx4D4"
+    }
+  ],
+  "createTx": "vXLZuqDAYjDLdbWF9yaqHKM8sJuA14FStzHdYRztvJRWFAk2Qr5qWEt9eQAurWeZPKqT8FHW1C6jricuj6DMfAd",
+  "createdAt": "2026-12-01T11:24:44.048Z",
+  "program": "5W8BS9j9ZFH7Uscjq2Sh7tU5SVmvf7Ay3fJMDjTnRPCC",
+  "upgradeAuthority": "7TyyXMjjmspFHqMCpSnfoJPonTmiPYVJqe6SovNmWKPw",
+  "authorityTransferTx": "5y18JTPG2S2ErN1rFvv8967hsbKkZkrHGzSPJ4HVYheCwprEZCv8jtVpwwReamN8L65jBhekG4Kvs1NKVfYqVVNV",
+  "authorityTransferredAt": "2026-12-01T11:27:11.510Z"
+}

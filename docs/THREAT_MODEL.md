@@ -12,7 +12,7 @@ as an audit statement.
 | Collateral (USDC) | `vault` token account per market, authority = market PDA | only program instructions: buy (in), sell, merge, redeem, remove_liquidity (out) |
 | Outcome shares (ABOVE, BELOW) and LP tokens | SPL mints created with the market PDA as mint authority and no freeze authority | minted only by buy and create_market |
 | Program configuration | `Config` PDA | admin key |
-| Program code | BPF upgradeable loader | upgrade authority (the deployer key on devnet) |
+| Program code | BPF upgradeable loader | upgrade authority: a Squads v4 vault, 2 of 3 members (`programs/groundgraph/deployments/devnet-squads.json`) |
 
 Actors: traders, liquidity providers (the market creator, and anyone who deposits while the market is open), a permissionless keeper that submits settlement
 transactions, the admin (config and feed allowlist), the upgrade authority, and Pyth (oracle).
@@ -22,7 +22,7 @@ transactions, the admin (config and feed allowlist), the upgrade authority, and 
 1. Pyth publishes an honest aggregate price and the Pyth receiver program verifies Wormhole signatures (we check the
    verification level is `Full` and the account is owned by the receiver program).
 2. Solana's `Clock` sysvar is accurate to a few seconds. The oracle window is 60 seconds, so a clock error of that order only shifts when a market can settle.
-3. The admin cannot take user funds (section 4.1) but can pause new buys and change oracle strictness (section 4.5). The upgrade authority can replace the program; on devnet that is a single hot key, before mainnet it must be a multisig (Squads) and then ideally frozen.
+3. The admin cannot take user funds (section 4.1) but can pause new buys and change oracle strictness (section 4.5). The upgrade authority can replace the program; on devnet it is a Squads multisig (2 of 3: the deployer key, a browser wallet and an offline backup key), so no single key can replace the program; before mainnet the members should be separate people or hardware wallets, and the program ideally frozen or put behind a time lock.
 4. The collateral mint is a classic SPL Token mint with 6 decimals. Token-2022 is not supported and rejected by the token program id check.
 
 ## 3. Controls checklist
@@ -51,7 +51,7 @@ transactions, the admin (config and feed allowlist), the upgrade authority, and 
 * The admin can: pause and unpause buys and market creation, change configuration within hard bounds (`validate_config`: max fee 2% to 10%, min liquidity at least 1 USDC, min duration at least 60 s, oracle staleness 1 to 3600 s, confidence 1 to 1000 bps), add and remove feeds from the allowlist, and change the treasury (unused in Phase 1: the protocol fee share is 0).
 * The admin cannot: move vault funds, mint outcome tokens, change a market's stored parameters (fee, settle time, trading end, collateral mint are fixed at creation), or block sells and redemptions.
 * Removing a feed from the allowlist stops new markets on that feed; settlement of existing markets only needs the feed id stored in the market.
-* The upgrade authority is the real root of trust. Devnet: `.keys/deployer.json`. Mainnet requirement: transfer to a Squads multisig, then decide whether to freeze the program.
+* The upgrade authority is the real root of trust. Devnet: the vault of a Squads v4 multisig, 2 of 3, no config authority (members and threshold change only by a vote) and no time lock. Every upgrade is a proposal that needs two approvals (`scripts/squads-devnet.ts`). Losing one key is survivable: any two members can still upgrade, change members or hand the authority back, which the LiteSVM rehearsal (`squads:rehearse`) checks against the real Squads program. All three members belong to the same person on devnet, so this protects against one stolen or lost key, not against that person. Mainnet requirement: independent members on hardware wallets, a time lock, then decide whether to freeze the program.
 
 ### 4.2 Rounding drain and accounting
 
@@ -105,7 +105,7 @@ Compute use is small and constant (AMM.md section 8). The only loop is the defen
 | Gap | Why it matters | Planned handling |
 |---|---|---|
 | Not externally audited | Phase 1 devnet scope | audit before any mainnet deployment |
-| Upgrade authority is a single key | key loss or compromise replaces the program | Squads multisig, then freeze or timelock |
+| Upgrade authority members are one person's keys | the 2-of-3 multisig stops a single stolen or lost key, but not its owner | independent members on hardware wallets, a time lock, then freeze |
 | Admin is a single key | can pause buys and tune oracle strictness | multisig admin |
 | Price selection within the 60 s window | a position holder can choose among valid updates | shorter window and a keeper that always submits first; evaluate Pyth features that pin the update to `settle_ts` |
 | Collateral mint freeze authority is not checked | if the collateral mint has a freeze authority (real USDC does), its issuer can freeze a vault and strand a market; the devnet test mint has none | accept the issuer trust assumption explicitly at mainnet design time, or restrict to mints without a freeze authority |

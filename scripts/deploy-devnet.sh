@@ -20,7 +20,8 @@
 #                  must point this elsewhere so the real record is not overwritten
 #   KEYS_DIR       override the key directory
 #
-# Exit codes: 0 deployed (or --check passed), 1 error, 2 deployer balance too low (the exact SOL needed is printed).
+# Exit codes: 0 deployed (or --check passed), 1 error, 2 deployer balance too low (the exact SOL needed is printed),
+#             3 the upgrade authority is the Squads vault (the steps to upgrade through the multisig are printed).
 set -euo pipefail
 export PATH="$HOME/.local/share/solana/install/active_release/bin:$HOME/.cargo/bin:$PATH"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -64,6 +65,21 @@ SHA="$(sha256sum "$SO" | awk '{print $1}')"
 # ---- is it already there? ----
 EXISTS=0
 if solana program show "$PROGRAM_ID" --url "$RPC_URL" --keypair "$KEYS_DIR/deployer.json" >/dev/null 2>&1; then EXISTS=1; fi
+# Once the upgrade authority is the Squads vault (scripts/squads-devnet.ts), the deployer can no longer upgrade alone.
+if [ "$EXISTS" = "1" ]; then
+  AUTH_NOW="$(solana program show "$PROGRAM_ID" --url "$RPC_URL" --keypair "$KEYS_DIR/deployer.json" | awk -F': ' '/Authority/ {print $2}')"
+  if [ -n "$AUTH_NOW" ] && [ "$AUTH_NOW" != "$DEPLOYER" ]; then
+    cat >&2 <<EOF
+[deploy] the upgrade authority is $AUTH_NOW, not the deployer: upgrades go through the Squads multisig.
+  solana program write-buffer target/deploy/groundgraph.so -u devnet -k .keys/deployer.json
+  solana program set-buffer-authority <buffer> --new-buffer-authority $AUTH_NOW -u devnet -k .keys/deployer.json
+  pnpm --filter @groundgraph/scripts squads -- propose-upgrade --buffer <buffer>
+  pnpm --filter @groundgraph/scripts squads -- approve --index <n> --keypair .keys/squads-backup.json
+  pnpm --filter @groundgraph/scripts squads -- execute --index <n>
+EOF
+    exit 3
+  fi
+fi
 
 # ---- balance check ----
 BAL_LAMPORTS="$(solana balance "$DEPLOYER" --url "$RPC_URL" --lamports 2>/dev/null | awk '{print $1}')"
