@@ -49,7 +49,7 @@ Status: accepted. Context: devnet rent for program data is paid in SOL (about 5,
 
 ## ADR-012: Deploy with a bounded `--max-len`
 
-Status: accepted. Context: `solana program deploy` reserves twice the binary size by default, which would cost about 2.7 SOL on devnet for a 266 KB program. Decision: `scripts/deploy-devnet.sh` passes `--max-len 280000` (override with `MAX_LEN`), checks the deployer balance first and exits with code 2 and the exact SOL shortfall when it is too low, keeps the buffer keypair so an interrupted deploy resumes, and verifies the on-chain bytes against the local binary by SHA-256 before writing `programs/groundgraph/deployments/devnet.json`. Consequence: cheaper deploys; a future binary larger than 280,000 bytes needs `solana program extend` first.
+Status: accepted. Context: `solana program deploy` reserves twice the binary size by default, which would cost about 2.7 SOL on devnet for a 266 KB program. Decision: `scripts/deploy-devnet.sh` passes `--max-len 280000` (override with `MAX_LEN`), checks the deployer balance first and exits with code 2 and the exact SOL shortfall when it is too low, keeps the buffer keypair so an interrupted deploy resumes, and verifies the on-chain bytes against the local binary by SHA-256 before writing `programs/groundgraph/deployments/devnet.json`. Consequence: cheaper deploys; a future binary larger than the reserved size needs `solana program extend` first (done once: 280,000 to 320,000 bytes for `add_liquidity`, 1 Dec 2026).
 
 ## ADR-013: The collateral mint is chosen by the upgrade authority and its freeze authority is not checked
 
